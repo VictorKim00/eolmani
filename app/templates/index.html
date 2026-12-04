@@ -21,40 +21,65 @@
 <span class="shrink-0 text-xs px-1.5 py-0.5 rounded-full font-medium
   {% if sig == 'green' %}bg-emerald-50 text-emerald-600
   {% elif sig == 'red' %}bg-red-50 text-red-500
-  {% else %}bg-gray-100 text-gray-500{% endif %}">
+  {% elif sig is none %}bg-gray-200 text-gray-500
+  {% else %}bg-gray-100 text-gray-500{% endif %}"
+  {% if sig is none %}title="마지막 가격 조사가 30일 넘게 지나 구매 타이밍을 판단하지 않습니다"{% endif %}>
   {{ signal_label[sig] }}
 </span>
+{% endmacro %}
+
+{# 조사 신선도 배지. fresh는 배지를 달지 않는다 — 대부분이 최신이라 노이즈가 된다. #}
+{% macro freshness_badge(f, days) %}
+{% if f == 'recent' %}
+  <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-400">{{ days }}일 전 조사</span>
+{% elif f == 'delayed' %}
+  <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-600 font-medium">⚠ 조사 지연 {{ days }}일</span>
+{% elif f == 'stale' %}
+  <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-600 font-medium">⚠ 오래된 가격</span>
+{% endif %}
 {% endmacro %}
 
 {# 단일 품목 카드 — 카테고리 그리드와 이벤트(추석 등) 섹션에서 공유. UI 바뀔 때 한 곳만 고치면 됨. #}
 {% macro item_card(item, sig, category) %}
 {% set div_info = unit_divisor.get(item.unit) %}
-<a href="/items/{{ item.code }}"
+{% set is_stale = (item.freshness == 'stale') %}
+<a href="/items/{{ item.code }}{{ region_qs }}"
    data-cat="{{ category }}"
    data-name="{{ item.name | lower }}"
-   class="item-card bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-3 flex justify-between items-center hover:shadow-md hover:border-gray-200 transition-all">
+   class="item-card bg-white rounded-xl border shadow-sm px-4 py-3 flex justify-between items-center hover:shadow-md transition-all
+     {% if is_stale %}border-gray-100 opacity-60 hover:opacity-100{% else %}border-gray-100 hover:border-gray-200{% endif %}">
   <div class="min-w-0">
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 flex-wrap">
       <span class="text-base">{{ signal_emoji[sig] }}</span>
-      <p class="font-semibold text-gray-800 truncate">{{ item.name }}</p>
+      <p class="font-semibold truncate {% if is_stale %}text-gray-500{% else %}text-gray-800{% endif %}">{{ item.name }}</p>
       {{ signal_pill(sig) }}
+      {{ freshness_badge(item.freshness, item.days_since) }}
     </div>
-    <p class="text-xs text-gray-500 mt-1">{{ current_region_label }} · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span></p>
+    <p class="text-xs text-gray-500 mt-1">
+      {% if is_stale %}
+      마지막 조사 {{ item.recorded_date }}
+      {% else %}
+      {{ current_region_label }} · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span>
+      {% endif %}
+    </p>
   </div>
   <div class="text-right shrink-0 ml-3">
-    <p class="text-xl font-bold text-gray-900">{{ "{:,.0f}".format(item.price) }}원 <span class="text-sm font-normal text-gray-400">/ {{ item.unit }}</span></p>
+    <p class="text-xl font-bold {% if is_stale %}text-gray-400{% else %}text-gray-900{% endif %}">{{ "{:,.0f}".format(item.price) }}원 <span class="text-sm font-normal text-gray-400">/ {{ item.unit }}</span></p>
     {% if div_info %}
     <p class="text-xs text-gray-400">{{ "{:,.0f}".format((item.price / div_info[0]) | round | int) }}원 {{ div_info[1] }}</p>
     {% endif %}
-    {% if item.vs_nation is not none %}
+    {% if item.vs_nation is not none and not is_stale %}
     <p class="text-xs mt-0.5 {% if item.vs_nation > 0 %}text-red-400{% elif item.vs_nation < 0 %}text-blue-400{% else %}text-gray-400{% endif %}">
       전국 대비 {{ "%+.1f"|format(item.vs_nation) }}%
     </p>
     {% endif %}
+    {# stale 품목의 변동률은 '마지막 조사일 기준 7일 전' 대비라 오늘과 무관하다 → 숨긴다 #}
+    {% if not is_stale %}
     <div class="flex gap-2 justify-end mt-1">
       {{ change_badge(item.change_7d, "7일") }}
       {{ change_badge(item.change_30d, "30일") }}
     </div>
+    {% endif %}
   </div>
 </a>
 {% endmacro %}
@@ -121,10 +146,17 @@
   <div class="space-y-2">
     {% for item in hero_items %}
     <div class="flex items-center justify-between bg-white rounded-xl px-4 py-2.5 shadow-sm">
-      <div class="flex items-center gap-2 min-w-0">
-        <a href="/items/{{ item.code }}{% if current_region_code %}?region={{ current_region_code }}{% endif %}"
-           class="font-semibold text-gray-800 text-sm hover:text-emerald-600 truncate">{{ item.name }}</a>
-        <span class="shrink-0 text-xs font-semibold text-blue-500">▼{{ "%.1f"|format(item.change_avg|abs) }}%</span>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <a href="/items/{{ item.code }}{{ region_qs }}"
+             class="font-semibold text-gray-800 text-sm hover:text-emerald-600 truncate">{{ item.name }}</a>
+          <span class="shrink-0 text-xs font-semibold text-blue-500">▼{{ "%.1f"|format(item.change_avg|abs) }}%</span>
+        </div>
+        {# 왜 '살 때'인지 근거를 같이 보여준다 #}
+        <p class="text-[11px] text-gray-400 mt-0.5 truncate">
+          {% if item.avg_year_price %}평년 {{ "{:,.0f}".format(item.avg_year_price) }}원 → 지금 {{ "{:,.0f}".format(item.price) }}원{% endif %}
+          {% if item.change_7d is not none %} · 최근 7일 {{ "%+.1f"|format(item.change_7d) }}%{% endif %}
+        </p>
       </div>
       <div class="flex items-center gap-2 shrink-0">
         <span class="text-xs text-gray-400">{{ "{:,.0f}".format(item.price) }}원<span class="text-gray-300">/{{ item.unit }}</span></span>
@@ -165,9 +197,12 @@
       <p class="text-xs text-red-400 mt-0.5">🔴 비쌈</p>
     </div>
   </div>
+  <p class="text-[11px] text-gray-400 mt-2 text-center">
+    판단 가능한 {{ judgeable_count }}개 품목 기준{% if excluded_count %} · 오래된 가격 {{ excluded_count }}개 제외{% endif %}
+  </p>
   {% if top_deal %}
   <p class="text-xs text-gray-400 mt-3 pt-3 border-t border-gray-50">
-    📉 지금 가장 저렴: <a href="/items/{{ top_deal.code }}" class="font-semibold text-gray-600 hover:text-emerald-600">{{ top_deal.name }}</a>
+    📉 지금 가장 저렴: <a href="/items/{{ top_deal.code }}{{ region_qs }}" class="font-semibold text-gray-600 hover:text-emerald-600">{{ top_deal.name }}</a>
     — 일주일 전보다 <span class="text-blue-500 font-semibold">▼{{ "%.1f"|format(top_deal.change_7d|abs) }}%</span>
   </p>
   {% endif %}
@@ -226,7 +261,7 @@
   <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">📅 {{ season.month }}월 추천 구매 — 지금 사두면 이득</h2>
   <div class="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-50 overflow-hidden">
     {% for s in season.picks %}
-    <a href="/items/{{ s.item_code }}" class="px-4 py-3 flex items-start gap-3 hover:bg-gray-50 transition-colors block">
+    <a href="/items/{{ s.item_code }}{{ region_qs }}" class="px-4 py-3 flex items-start gap-3 hover:bg-gray-50 transition-colors block">
       <span class="text-xl mt-0.5">{{ s.emoji }}</span>
       <div class="flex-1 min-w-0">
         <div class="flex items-center justify-between gap-2">
@@ -252,16 +287,20 @@
 </section>
 {% endif %}
 
-<!-- 오늘의 특가 -->
+<!-- 이번 주 많이 싸진 품목 -->
 {% if deals %}
 <section class="mb-8">
-  <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">🔥 오늘의 특가 — 평소보다 저렴해요</h2>
+  <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">📉 이번 주 많이 싸진 품목</h2>
+  <p class="text-xs text-gray-400 mb-3">시장 평균 가격이 일주일 전보다 내려간 품목이에요 (판매점 할인이 아닙니다)</p>
   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
     {% for item in deals %}
     {% set div_info = unit_divisor.get(item.unit) %}
-    <a href="/items/{{ item.code }}" class="bg-white rounded-xl border border-blue-100 shadow-sm px-4 py-3 flex justify-between items-center hover:shadow-md hover:border-blue-200 transition-all">
+    <a href="/items/{{ item.code }}{{ region_qs }}" class="bg-white rounded-xl border border-blue-100 shadow-sm px-4 py-3 flex justify-between items-center hover:shadow-md hover:border-blue-200 transition-all">
       <div class="min-w-0">
-        <p class="font-semibold text-gray-800 truncate">{{ item.name }}</p>
+        <div class="flex items-center gap-2 flex-wrap">
+          <p class="font-semibold text-gray-800 truncate">{{ item.name }}</p>
+          {{ freshness_badge(item.freshness, item.days_since) }}
+        </div>
         <p class="text-xs text-gray-500 mt-0.5"><span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span></p>
       </div>
       <div class="text-right shrink-0 ml-3">
@@ -327,32 +366,43 @@
     {% set def_sig = signals[def.code] %}
     {% set div_info = unit_divisor.get(def.unit) %}
     {% set search_name = card.group_name + ' ' + (card.variants | map(attribute='variant_label') | join(' ')) %}
-    <a href="/items/{{ def.code }}"
+    {% set def_stale = (def.freshness == 'stale') %}
+    <a href="/items/{{ def.code }}{{ region_qs }}"
        data-cat="{{ category }}"
        data-name="{{ search_name | lower }}"
-       class="item-card bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-3 hover:shadow-md hover:border-gray-200 transition-all block">
+       class="item-card bg-white rounded-xl border shadow-sm px-4 py-3 hover:shadow-md transition-all block
+         {% if def_stale %}border-gray-100 opacity-60 hover:opacity-100{% else %}border-gray-100 hover:border-gray-200{% endif %}">
       <div class="flex justify-between items-start mb-2">
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <span class="text-base">{{ signal_emoji[def_sig] }}</span>
-            <p class="font-semibold text-gray-800 truncate">{{ card.group_name }}</p>
+            <p class="font-semibold truncate {% if def_stale %}text-gray-500{% else %}text-gray-800{% endif %}">{{ card.group_name }}</p>
             {{ signal_pill(def_sig) }}
+            {{ freshness_badge(def.freshness, def.days_since) }}
           </div>
-          <p class="text-xs text-gray-500 mt-1">{{ current_region_label }} · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span></p>
+          <p class="text-xs text-gray-500 mt-1">
+            {% if def_stale %}
+            마지막 조사 {{ def.recorded_date }}
+            {% else %}
+            {{ current_region_label }} · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span>
+            {% endif %}
+          </p>
         </div>
         <div class="text-right shrink-0 ml-3">
-          <p class="text-xl font-bold text-gray-900">{{ "{:,.0f}".format(def.price) }}원 <span class="text-sm font-normal text-gray-400">/ {{ def.unit }}</span></p>
+          <p class="text-xl font-bold {% if def_stale %}text-gray-400{% else %}text-gray-900{% endif %}">{{ "{:,.0f}".format(def.price) }}원 <span class="text-sm font-normal text-gray-400">/ {{ def.unit }}</span></p>
           {% if div_info %}
           <p class="text-xs text-gray-400">{{ "{:,.0f}".format((def.price / div_info[0]) | round | int) }}원 {{ div_info[1] }}</p>
           {% endif %}
-          {% if def.vs_nation is not none %}
+          {% if def.vs_nation is not none and not def_stale %}
           <p class="text-xs mt-0.5 {% if def.vs_nation > 0 %}text-red-400{% elif def.vs_nation < 0 %}text-blue-400{% else %}text-gray-400{% endif %}">
             전국 대비 {{ "%+.1f"|format(def.vs_nation) }}%
           </p>
           {% endif %}
+          {% if not def_stale %}
           <div class="flex gap-2 justify-end mt-1">
             {{ change_badge(def.change_7d, "7일") }}
           </div>
+          {% endif %}
         </div>
       </div>
       <div class="flex flex-wrap gap-1.5 pt-2 border-t border-gray-50">
@@ -360,11 +410,14 @@
         {% set v_sig = signals[v.code] %}
         <span class="text-xs px-2 py-1 rounded-lg border font-medium
           {% if v.code == def.code %}bg-gray-800 text-white border-gray-800
+          {% elif v.freshness == 'stale' %}bg-gray-50 text-gray-400 border-gray-100
           {% elif v_sig == 'green' %}bg-emerald-50 text-emerald-700 border-emerald-100
           {% elif v_sig == 'red' %}bg-red-50 text-red-600 border-red-100
-          {% else %}bg-gray-50 text-gray-500 border-gray-100{% endif %}">
+          {% else %}bg-gray-50 text-gray-500 border-gray-100{% endif %}"
+          {% if v.freshness == 'stale' %}title="마지막 조사 {{ v.recorded_date }} — 구매 타이밍 판단 안 함"{% endif %}>
           {{ v.variant_label }}
           {% if v.price %}· {{ "{:,.0f}".format(v.price) }}원{% endif %}
+          {% if v.freshness == 'stale' %} ⚠{% endif %}
         </span>
         {% endfor %}
       </div>

@@ -24,6 +24,8 @@ class PriceItem(BaseModel):
     # 가격 신선도. recorded_date 기준으로 계산 — stale이면 신호를 내지 않는다.
     freshness: str = "fresh"
     days_since: int | None = None
+    # 신호 근거 표시용 — change_avg(%)만으로는 "평년 6,500원"을 보여줄 수 없다
+    avg_year_price: float | None = None
 
     model_config = {"from_attributes": True}
 

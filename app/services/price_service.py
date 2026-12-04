@@ -112,6 +112,7 @@ def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
             coupang_url=item.coupang_url,
             freshness=get_freshness(recorded_date, today),
             days_since=days_since(recorded_date, today),
+            avg_year_price=float(item.avg_year_price) if item.avg_year_price else None,
         ))
 
     display_date = max((i.recorded_date for i in items), default=today)

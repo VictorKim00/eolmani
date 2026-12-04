@@ -279,11 +279,11 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
     if ratio < 0.8:
         data_date_label = "일부 품목 조사 지연"
     elif last_data_date is None or last_data_date == today_date:
-        data_date_label = "오늘"
+        data_date_label = None  # 오늘 기준이면 굳이 알릴 것이 없다
     elif last_data_date == today_date - timedelta(days=1):
-        data_date_label = "어제"
+        data_date_label = "어제 기준"
     else:
-        data_date_label = last_data_date.strftime("%-m/%-d")
+        data_date_label = f"{last_data_date.strftime('%-m/%-d')} 기준"
 
     return templates.TemplateResponse(
         request,
@@ -320,6 +320,9 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
             "region_groups": REGION_GROUPS,
             "current_region_code": region_code,
             "current_region_label": REGION_LABEL[region_code],
+            # 상세 페이지 링크에 붙일 쿼리스트링 — 지역을 고른 사용자가 카드를
+            # 누르면 전국 평균 페이지로 떨어지던 문제를 막는다
+            "region_qs": f"?region={region_code}" if region_code else "",
             "weather_location_label": REGION_WEATHER_LABEL[region_code],
             "ga_id": settings.google_analytics_id,
             "google_site_verification": settings.google_site_verification,
@@ -362,13 +365,13 @@ def item_detail(item_code: str, request: Request, region: str = "", db: Session 
     if history.points:
         last_point_date = history.points[-1].date
         if last_point_date == today_date:
-            data_date_label = "오늘"
+            data_date_label = None
         elif last_point_date == today_date - timedelta(days=1):
-            data_date_label = "어제"
+            data_date_label = "어제 기준"
         else:
-            data_date_label = last_point_date.strftime("%-m/%-d")
+            data_date_label = f"{last_point_date.strftime('%-m/%-d')} 기준"
     else:
-        data_date_label = "오늘"
+        data_date_label = None
 
     return templates.TemplateResponse(
         request,
@@ -397,6 +400,7 @@ def item_detail(item_code: str, request: Request, region: str = "", db: Session 
             "region_groups": REGION_GROUPS,
             "current_region_code": region_code,
             "current_region_label": REGION_LABEL[region_code],
+            "region_qs": f"?region={region_code}" if region_code else "",
             "ga_id": settings.google_analytics_id,
             "google_site_verification": settings.google_site_verification,
             "naver_site_verification": settings.naver_site_verification,
