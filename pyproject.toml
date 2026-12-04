@@ -21,3 +21,9 @@ dev = [
     "pytest>=9.0.3",
     "ruff>=0.15.12",
 ]
+
+[tool.pytest.ini_options]
+# scripts/ 의 실제 API 호출 스크립트가 수집되지 않도록 tests/ 로 한정.
+# pythonpath 로 프로젝트 루트를 올려 `import app...` 이 동작하게 한다.
+testpaths = ["tests"]
+pythonpath = ["."]

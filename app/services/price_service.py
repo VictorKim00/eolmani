@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.item import Item
 from app.models.price_history import PriceHistory
 from app.schemas.price import PriceHistoryPoint, PriceHistoryResponse, PriceItem, PricesTodayResponse
+from app.services.freshness import today_kst
 from app.services.regions import REGION_LABEL
 
 
@@ -64,7 +65,7 @@ def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
         .order_by(Item.category, Item.name)
     ).all()
 
-    today = date.today()
+    today = today_kst()
 
     # 지역 선택 시 전국 평균 가격을 한 번에 조회 (N+1 없이 vs_nation 계산)
     nation_price_by_item: dict[int, float] = {}
@@ -130,11 +131,11 @@ def get_item_history(db: Session, item_code: str, days: int = 30, region_code: s
         ).all()
         return [PriceHistoryPoint(date=r.recorded_date, price=float(r.price)) for r in rows]
 
-    points = _fetch_points(date.today() - timedelta(days=days))
+    points = _fetch_points(today_kst() - timedelta(days=days))
 
     # 쌀·곡물처럼 주간 업데이트 품목은 30일 창이 너무 좁음 → 1년으로 확장
     if len(points) < 7:
-        points = _fetch_points(date.today() - timedelta(days=365))
+        points = _fetch_points(today_kst() - timedelta(days=365))
 
     # current_price: 전체 이력에서 해당 지역 최신값 사용
     latest_row = db.execute(
@@ -147,7 +148,7 @@ def get_item_history(db: Session, item_code: str, days: int = 30, region_code: s
     ).one_or_none()
 
     current_price = float(latest_row.price) if latest_row else 0.0
-    current_date  = latest_row.recorded_date if latest_row else date.today()
+    current_date  = latest_row.recorded_date if latest_row else today_kst()
 
     change_7d  = _change_rate(current_price, _price_near(db, item.id, current_date - timedelta(days=7),  region_code))
     change_30d = _change_rate(current_price, _price_near(db, item.id, current_date - timedelta(days=30), region_code))
@@ -177,7 +178,7 @@ def get_regional_snapshot(db: Session, item_code: str, max_age_days: int = 14) -
     if item is None:
         return None
 
-    cutoff = date.today() - timedelta(days=max_age_days)
+    cutoff = today_kst() - timedelta(days=max_age_days)
     subq = (
         select(
             PriceHistory.region_code,

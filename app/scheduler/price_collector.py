@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.database import SessionLocal
 from app.models.item import Item
 from app.models.price_history import PriceHistory
+from app.services.freshness import today_kst
 from app.services.kamis_client import (
     _parse_price,
     fetch_per_day,
@@ -174,7 +175,7 @@ async def _collect_regional(db, items: list[Item], today: date) -> int:
 
 async def collect_prices() -> None:
     """공공데이터포털 API → 전국 + 지역별 가격 수집 → DB 적재."""
-    today = date.today()
+    today = today_kst()
     logger.info(f"[수집 시작] {today}")
 
     db = SessionLocal()

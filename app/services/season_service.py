@@ -4,7 +4,7 @@ item_code가 있는 품목은 실제 KAMIS 가격 데이터와 연결됨.
 item_code가 None인 품목은 우리가 추적하지 않는 품목 (시즌 팁 제공).
 """
 
-from datetime import date
+from app.services.freshness import today_kst
 
 
 SEASON_CALENDAR: dict[int, list[dict]] = {
@@ -72,7 +72,7 @@ SEASON_CALENDAR: dict[int, list[dict]] = {
 
 
 def get_this_month_season() -> dict:
-    month = date.today().month
+    month = today_kst().month
     return {
         "month": month,
         "picks": SEASON_CALENDAR.get(month, []),

@@ -13,6 +13,8 @@ season_service.py(월별 추천)와 달리 홈 전체를 덮는 배너 형태.
 
 from datetime import date
 
+from app.services.freshness import today_kst
+
 EVENTS: dict[str, dict] = {
     "chuseok": {
         "title": "추석 성수품",
@@ -50,7 +52,7 @@ def get_event(slug: str) -> dict | None:
 def get_active_event(today: date | None = None) -> tuple[str, dict] | None:
     """오늘 날짜가 기간에 포함되는 이벤트를 자동으로 찾는다 (?event= 없이 홈 기본 노출용).
     여러 개가 겹치면 date_from이 더 이른 것을 우선한다."""
-    today = today or date.today()
+    today = today or today_kst()
     candidates = [
         (slug, ev) for slug, ev in EVENTS.items()
         if ev["date_from"] <= today <= ev["date_to"]

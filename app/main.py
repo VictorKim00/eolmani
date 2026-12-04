@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models.item import Item as ItemModel
 from app.scheduler.price_collector import collect_prices, start_scheduler, stop_scheduler
 from app.services.events_service import get_active_event, get_event
+from app.services.freshness import today_kst
 from app.services.price_service import get_event_summary, get_item_history, get_regional_snapshot, get_today_prices
 from app.services.price_stats_service import enrich_season_picks, get_month_vs_annual
 from app.services.regions import REGION_COORDS, REGION_GROUPS, REGION_LABEL, REGION_WEATHER_LABEL, REGIONS, normalize_region
@@ -115,7 +116,7 @@ async def lifespan(app: FastAPI):
 
     # 배포·재시작으로 06:00 / 15:00 job을 놓쳤을 때 즉시 수집
     import asyncio
-    if _last_collected_date() != date.today():
+    if _last_collected_date() != today_kst():
         asyncio.create_task(collect_prices())
 
     yield
@@ -204,7 +205,7 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
     top_deal = deals[0] if deals else None
 
     # 이번 주 일~토 구조 — 과거 날짜도 실제 날씨 데이터 포함
-    today_date = date.today()
+    today_date = today_kst()
     days_since_sunday = (today_date.weekday() + 1) % 7  # 일=0, 월=1, ..., 토=6
     week_start = today_date - timedelta(days=days_since_sunday)
 
@@ -314,7 +315,7 @@ async def item_detail(item_code: str, request: Request, region: str = "", db: Se
 
     signal = compute_signal(history.change_avg, history.change_30d, history.change_7d)
 
-    today_date = date.today()
+    today_date = today_kst()
     chart_labels = [str(p.date) for p in history.points]
     chart_prices = [p.price for p in history.points]
     month_stats = get_month_vs_annual(db, item_code, today_date.month)
