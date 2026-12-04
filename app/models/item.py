@@ -1,7 +1,12 @@
+from typing import TYPE_CHECKING
+
 from sqlalchemy import Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+if TYPE_CHECKING:  # 런타임 순환 임포트 없이 전방 참조만 해결
+    from app.models.price_history import PriceHistory
 
 
 class Item(Base):

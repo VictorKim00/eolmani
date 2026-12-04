@@ -144,3 +144,37 @@ def test_deals_keep_recent_items() -> None:
     recent = make_item("pork", days_old=7, change_7d=-9.0)
     fresh = make_item("tomato", days_old=1, change_7d=-3.0)
     assert [i.code for i in pick_deals([recent, fresh])] == ["pork", "tomato"]
+
+
+# ── 자주 사는 품목 가중치 ─────────────────────────────────────────
+
+def test_hero_prefers_staples_over_slightly_cheaper_niche_items() -> None:
+    """순수 할인율 순이면 붉은고추·브로콜리 같은 품목만 올라와 장보기에 쓸모가 없다."""
+    staple = make_item("tomato", days_old=1, change_avg=-30.0)
+    niche = make_item("red_pepper", days_old=1, change_avg=-35.0)
+    signals = {i.code: "green" for i in (staple, niche)}
+    assert [i.code for i in pick_hero([staple, niche], signals, limit=2)] == ["tomato", "red_pepper"]
+
+
+def test_hero_keeps_extreme_niche_discount_ahead_when_gap_is_large() -> None:
+    """가산점은 가중치일 뿐, 압도적으로 싼 품목까지 밀어내지는 않는다."""
+    staple = make_item("tomato", days_old=1, change_avg=-5.0)
+    niche = make_item("red_pepper", days_old=1, change_avg=-40.0)
+    signals = {i.code: "green" for i in (staple, niche)}
+    assert [i.code for i in pick_hero([staple, niche], signals, limit=2)][0] == "red_pepper"
+
+
+def test_hero_reserves_one_slot_for_a_staple() -> None:
+    """가산점만으로 한 칸도 못 들어가면 마지막 칸을 자주 사는 품목에 내준다."""
+    niches = [make_item(f"n{i}", days_old=1, change_avg=-40.0 + i) for i in range(3)]
+    staple = make_item("egg_30", days_old=1, change_avg=-6.0)
+    signals = {i.code: "green" for i in niches + [staple]}
+    top = pick_hero(niches + [staple], signals, limit=3)
+    assert "egg_30" in [i.code for i in top]
+    assert len(top) == 3
+
+
+def test_hero_without_any_staple_candidate_is_unchanged() -> None:
+    niches = [make_item(f"n{i}", days_old=1, change_avg=-40.0 + i) for i in range(3)]
+    signals = {i.code: "green" for i in niches}
+    assert len(pick_hero(niches, signals, limit=3)) == 3

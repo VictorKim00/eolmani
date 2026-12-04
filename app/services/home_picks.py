@@ -10,6 +10,7 @@ main.py의 index() 안에 인라인으로 흩어져 있던 선정 규칙을 모�
 
 from app.schemas.price import PriceItem
 from app.services.freshness import is_judgeable
+from app.services.staples import STAPLE_BONUS_PCT, STAPLE_ITEMS
 
 Signals = dict[str, str | None]
 
@@ -36,13 +37,32 @@ def signal_counts(items: list[PriceItem], signals: Signals) -> dict:
     }
 
 
+def _hero_score(item: PriceItem) -> float:
+    """낮을수록 먼저. 자주 사는 품목에 가산점을 준다."""
+    bonus = STAPLE_BONUS_PCT if item.code in STAPLE_ITEMS else 0.0
+    return item.change_avg - bonus
+
+
 def pick_hero(items: list[PriceItem], signals: Signals, limit: int = 3) -> list[PriceItem]:
-    """🟢 '지금 사기 좋아요' — 작년 같은 날 대비 가장 저렴한 순. stale 제외."""
+    """🟢 '지금 사기 좋아요' — 작년 같은 날 대비 저렴한 순. stale 제외.
+
+    순수 할인율 순으로 뽑으면 붉은고추·브로콜리·파프리카처럼 변동이 큰 품목만
+    올라와, "오늘 뭐 사지?"에 답이 되지 않는다. 가산점을 주되 그것만으로는
+    부족할 때(자주 사는 품목이 애초에 몇 개 안 green인 날)를 대비해
+    **최소 한 칸을 자주 사는 품목에 보장**한다.
+    """
     candidates = [
         i for i in judgeable_items(items)
         if signals.get(i.code) == "green" and i.price > 0 and i.change_avg is not None
     ]
-    return sorted(candidates, key=lambda i: i.change_avg)[:limit]
+    ranked = sorted(candidates, key=_hero_score)
+    top = ranked[:limit]
+
+    if limit > 0 and not any(i.code in STAPLE_ITEMS for i in top):
+        staple = next((i for i in ranked if i.code in STAPLE_ITEMS), None)
+        if staple is not None:
+            top = top[: limit - 1] + [staple]
+    return top
 
 
 # 이번 주 변화를 말하려면 조사 자체가 최근이어야 한다

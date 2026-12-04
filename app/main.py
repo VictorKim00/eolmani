@@ -2,6 +2,7 @@ import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from urllib.parse import quote_plus
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -155,8 +156,6 @@ async def redirect_to_canonical(request: Request, call_next):
         qs = f"?{request.url.query}" if request.url.query else ""
         return RedirectResponse(url=f"https://www.eolmani.com{path}{qs}", status_code=301)
     return await call_next(request)
-
-from urllib.parse import quote_plus
 
 templates = Jinja2Templates(directory="app/templates")
 templates.env.filters["urlencode_str"] = quote_plus

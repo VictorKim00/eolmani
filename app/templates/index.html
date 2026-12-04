@@ -237,7 +237,9 @@
       <p class="text-base leading-none mb-1">{{ day.emoji }}</p>
       <p class="text-xs font-bold text-red-400">{{ day.temp_max | int }}°</p>
       <p class="text-xs text-blue-400">{{ day.temp_min | int }}°</p>
-      {% if not day.is_past and day.precip_prob > 0 %}
+      {% if day.is_past %}
+      <p class="text-[10px] text-gray-300 mt-1">지난 날</p>
+      {% elif day.precip_prob > 0 %}
       <p class="text-xs text-gray-300 mt-1">💧{{ day.precip_prob }}%</p>
       {% endif %}
       {% if not day.is_past and day_impacts and not is_nationwide %}
@@ -383,6 +385,7 @@
             {{ freshness_badge(def.freshness, def.days_since) }}
           </div>
           <p class="text-xs text-gray-500 mt-1">
+            {% if def.variant_label %}<span class="text-gray-400">{{ def.variant_label }} 기준</span> · {% endif %}
             {% if def_stale %}
             마지막 조사 {{ def.recorded_date }}
             {% else %}

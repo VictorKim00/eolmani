@@ -228,6 +228,8 @@
 </div>
 {% endif %}
 
+{# 구매 타이밍을 판단하지 않는 품목에 구매 버튼을 띄우면 앞 문장과 모순된다 #}
+{% if signal is not none %}
 <!-- 쿠팡 파트너스 경제적 이해관계 고지 (공정위 심사지침) -->
 <p class="text-xs text-orange-600 font-medium text-center mb-2">
   이 페이지는 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.
@@ -241,6 +243,7 @@
   🛒 쿠팡에서 보기
 </a>
 <p class="text-[10px] text-gray-300 text-center mb-2">쿠팡 링크는 실제 구매 패턴을 고려해 기준 단위와 유사한 용량으로 선택했습니다 · 가격은 현장에서 확인해 주세요</p>
+{% endif %}
 
 <button type="button"
   class="eolmani-share-btn flex items-center justify-center gap-2 w-full bg-white border border-gray-200 hover:border-emerald-400 hover:text-emerald-600 text-gray-600 text-sm font-semibold rounded-xl py-2.5 mb-4 transition-colors"
