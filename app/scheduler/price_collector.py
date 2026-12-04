@@ -13,11 +13,13 @@ from datetime import date, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.dialects.postgresql import insert
 
 from app.database import SessionLocal
 from app.models.item import Item
 from app.models.price_history import PriceHistory
+from app.services.collection_health import STALL_AFTER, finish_run, is_stalled, start_run
 from app.services.freshness import today_kst
 from app.services.kamis_client import (
     _parse_price,
@@ -32,6 +34,13 @@ logger = logging.getLogger(__name__)
 scheduler = AsyncIOScheduler(timezone="Asia/Seoul")
 
 _CALL_INTERVAL = 0.3  # data.go.kr API 호출 간격 (초)
+
+# 수집은 2~3분 걸린다. 스케줄·워치독·자가치유·수동 트리거가 겹쳐도 한 번만 돌게 막는다.
+_collect_lock = asyncio.Lock()
+
+# APScheduler 기본 misfire_grace_time은 1초다. 동기 DB 호출로 이벤트 루프가
+# 막히면 06:00 트리거가 1초만 늦어도 그날 실행이 조용히 폐기된다(실제 발생).
+_MISFIRE_GRACE_SECONDS = 3600
 
 # 지역별 소매가는 조사일로부터 며칠 늦게 공표된다. 수집 시점의 "오늘"만 조회하면
 # 항상 0건이 되므로, 매 수집마다 최근 N일 구간을 다시 훑어 누락분을 채운다.
@@ -173,30 +182,58 @@ async def _collect_regional(db, items: list[Item], today: date) -> int:
     return saved
 
 
-async def collect_prices() -> None:
-    """공공데이터포털 API → 전국 + 지역별 가격 수집 → DB 적재."""
-    today = today_kst()
-    logger.info(f"[수집 시작] {today}")
+async def collect_prices(trigger: str = "schedule") -> None:
+    """공공데이터포털 API → 전국 + 지역별 가격 수집 → DB 적재.
 
-    db = SessionLocal()
-    try:
-        items: list[Item] = db.query(Item).all()
+    trigger: schedule | startup | watchdog | selfheal | admin — 어느 경로로
+    실행됐는지 collection_run에 남겨, 자동 수집이 죽었는지 사후에 알 수 있게 한다.
+    """
+    if _collect_lock.locked():
+        logger.info(f"[수집 건너뜀] 이미 진행 중 (trigger={trigger})")
+        return
 
-        national = await _collect_national(db, items)
-        db.commit()
-        logger.info(f"[수집/전국] {national}건")
+    async with _collect_lock:
+        today = today_kst()
+        run_id = start_run(trigger)
+        logger.info(f"[수집 시작] {today} trigger={trigger} run={run_id}")
 
-        regional = await _collect_regional(db, items, today)
-        db.commit()
-        logger.info(f"[수집/지역] {regional}건")
+        db = SessionLocal()
+        national = regional = 0
+        try:
+            items: list[Item] = db.query(Item).all()
 
-        logger.info(f"[수집 완료] {today} — total {national + regional}건")
+            national = await _collect_national(db, items)
+            db.commit()
+            logger.info(f"[수집/전국] {national}건")
 
-    except Exception as e:
-        logger.error(f"[수집 오류] {e}", exc_info=True)
-        db.rollback()
-    finally:
-        db.close()
+            regional = await _collect_regional(db, items, today)
+            db.commit()
+            logger.info(f"[수집/지역] {regional}건")
+
+            logger.info(f"[수집 완료] {today} — total {national + regional}건")
+            finish_run(run_id, ok=True, national=national, regional=regional)
+
+        except Exception as e:
+            logger.error(f"[수집 오류] {e}", exc_info=True)
+            db.rollback()
+            finish_run(run_id, ok=False, national=national, regional=regional, error=repr(e))
+        finally:
+            db.close()
+
+
+async def collect_if_stalled(trigger: str) -> bool:
+    """마지막 성공 수집이 오래됐으면 수집한다. 실행했으면 True.
+
+    스케줄 트리거가 폐기되거나 스케줄러 자체가 죽어도 복구되게 하는 안전망.
+    """
+    if not is_stalled():
+        return False
+    logger.warning(
+        f"[수집 정체 감지] 마지막 성공 수집이 {STALL_AFTER} 초과 — "
+        f"{trigger} 경로로 복구 시도"
+    )
+    await collect_prices(trigger=trigger)
+    return True
 
 
 async def backfill_prices(date_from: date, date_to: date) -> None:
@@ -258,10 +295,31 @@ async def backfill_prices(date_from: date, date_to: date) -> None:
 
 
 def start_scheduler() -> None:
-    scheduler.add_job(collect_prices, CronTrigger(hour=6, minute=0))
-    scheduler.add_job(collect_prices, CronTrigger(hour=15, minute=0))
+    scheduler.add_job(
+        collect_prices,
+        CronTrigger(hour=6, minute=0),
+        misfire_grace_time=_MISFIRE_GRACE_SECONDS,
+        id="collect_morning",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        collect_prices,
+        CronTrigger(hour=15, minute=0),
+        misfire_grace_time=_MISFIRE_GRACE_SECONDS,
+        id="collect_afternoon",
+        replace_existing=True,
+    )
+    # 위 두 트리거가 어떤 이유로든 실행되지 않았을 때 메우는 워치독
+    scheduler.add_job(
+        collect_if_stalled,
+        IntervalTrigger(minutes=30),
+        kwargs={"trigger": "watchdog"},
+        misfire_grace_time=_MISFIRE_GRACE_SECONDS,
+        id="collect_watchdog",
+        replace_existing=True,
+    )
     scheduler.start()
-    logger.info("스케줄러 시작 — 매일 06:00 / 15:00 가격 수집")
+    logger.info("스케줄러 시작 — 매일 06:00 / 15:00 수집 + 30분 간격 정체 감시")
 
 
 def stop_scheduler() -> None:

@@ -1,9 +1,10 @@
+import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select, text
@@ -13,7 +14,8 @@ from app.api.prices import router as prices_router
 from app.config import settings
 from app.database import get_db
 from app.models.item import Item as ItemModel
-from app.scheduler.price_collector import collect_prices, start_scheduler, stop_scheduler
+from app.scheduler.price_collector import collect_if_stalled, collect_prices, start_scheduler, stop_scheduler
+from app.services.collection_health import get_data_health
 from app.services.events_service import get_active_event, get_event
 from app.services.freshness import FRESHNESS_LABEL, today_kst
 from app.services.home_picks import fresh_ratio, pick_deals, pick_hero, signal_counts
@@ -26,6 +28,14 @@ from app.services.weather_client import WEEKDAY_KO, fetch_forecast
 from app.services.weather_impact_service import get_impacts, get_week_summary
 
 # None = freshness stale로 판단 보류 → 카테고리 안에서 맨 뒤로 보낸다
+# 앱 로거 설정. uvicorn은 자기 로거만 구성하므로 app.* 로거는 핸들러 없는 root로
+# 전파돼 Python lastResort(WARNING)로 떨어진다. 그래서 "[수집 시작]" 같은 INFO
+# 로그가 한 줄도 안 남았고, 수집이 멈춘 걸 아무도 알 수 없었다.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+
 _SIG_ORDER: dict[str | None, int] = {"green": 0, "yellow": 1, "red": 2, None: 3}
 
 CATEGORY_EMOJI: dict[str, str] = {
@@ -96,30 +106,16 @@ def _build_category_cards(items_in_cat: list) -> list:
     return cards
 
 
-def _last_collected_date() -> date | None:
-    """DB에서 가장 최근 수집일 반환."""
-    from app.database import SessionLocal as _DB
-    from app.models.price_history import PriceHistory as _PH
-    db = _DB()
-    try:
-        return db.execute(
-            select(_PH.recorded_date)
-            .where(_PH.source == "kamis")
-            .order_by(_PH.recorded_date.desc())
-            .limit(1)
-        ).scalar_one_or_none()
-    finally:
-        db.close()
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     start_scheduler()
 
-    # 배포·재시작으로 06:00 / 15:00 job을 놓쳤을 때 즉시 수집
+    # 배포·재시작으로 06:00 / 15:00 job을 놓쳤을 때 메운다.
+    # 전에는 price_history의 최신 날짜로 판단했는데, 공공데이터 공표가 늦으면
+    # 수집이 정상이어도 날짜가 안 늘어나 매 재시작마다 2~3분짜리 전체 수집이
+    # 돌았다. 이제 "마지막 성공 수집 시각"으로 판단한다.
     import asyncio
-    if _last_collected_date() != today_kst():
-        asyncio.create_task(collect_prices())
+    asyncio.create_task(collect_if_stalled("startup"))
 
     yield
     stop_scheduler()
@@ -421,8 +417,7 @@ def _require_admin(request: Request) -> None:
 async def admin_collect(request: Request):
     """수동 가격 수집 트리거 (배포 직후 데이터 갱신용)."""
     _require_admin(request)
-    from app.scheduler.price_collector import collect_prices
-    await collect_prices()
+    await collect_prices(trigger="admin")
     return {"status": "ok", "message": "수집 완료"}
 
 
@@ -437,6 +432,19 @@ async def admin_backfill(request: Request):
     date_to = _date.fromisoformat(body["date_to"])
     await backfill_prices(date_from, date_to)
     return {"status": "ok", "message": f"백필 완료: {date_from} ~ {date_to}"}
+
+
+@app.get("/health/data")
+def health_data(db: Session = Depends(get_db)):
+    """수집 파이프라인 헬스. 마지막 성공 수집이 36시간을 넘으면 503.
+
+    외부 모니터(UptimeRobot 등)가 이 경로를 보면 수집 중단을 즉시 알 수 있다.
+    데이터 최신일이 아니라 '성공 수집 시각' 기준이라, 공표 지연으로 인한
+    거짓 경보가 나지 않는다."""
+    health = get_data_health(db)
+    if health["status"] != "ok":
+        return JSONResponse(health, status_code=503)
+    return health
 
 
 @app.get("/health/db")
