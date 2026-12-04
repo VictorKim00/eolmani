@@ -134,31 +134,46 @@ def find_grade_row(
     rows: list[dict],
     kamis_rank: str | None,
     kind_code: str | None = None,
+    item_code: str = "",
 ) -> dict | None:
     """
-    등급명(grd_nm) 기준으로 일치하는 row 선택.
-    kind_code 제공 시 vrty_cd+grd_nm 완전 일치를 우선하고, 없으면 grd_nm만 일치하는 row.
-    둘 다 없으면 None — 엉뚱한 품종·등급 가격을 저장하느니 결측이 낫다.
+    품종(vrty_cd) + 등급(grd_nm)이 모두 일치하는 row 선택. 없으면 None.
+
+    **품종이 지정돼 있으면 반드시 그 품종이어야 한다.** 예전에는 품종이 안 맞으면
+    "등급만 일치"로 폴백했는데, 그 결과 조사 품종이 계절에 따라 바뀔 때마다 다른
+    품종 가격이 원래 이름으로 저장됐다. 실제로 10개 품목이 오염돼 있었다 —
+    "포도(캠벨)"에 샤인머스켓 가격, "배추(월동)"에 가을배추 가격, "방울토마토"에
+    대추방울토마토 가격이 들어갔다. 제철이 아니어서 데이터가 없는 건 freshness가
+    "오래된 가격"으로 정직하게 알려주므로, 결측이 오염보다 낫다.
     """
     if not rows:
         return None
-    if not kamis_rank:
-        return rows[0]
-    # 1순위: 품종 + 등급 완전 일치
+
+    candidates = rows
     if kind_code:
-        for row in rows:
-            if row.get("vrty_cd") == kind_code and row.get("grd_nm") == kamis_rank:
-                return row
-    # 2순위: 등급만 일치
-    for row in rows:
+        candidates = [r for r in rows if r.get("vrty_cd") == kind_code]
+        if not candidates:
+            varieties = sorted({(r.get("vrty_cd"), r.get("vrty_nm")) for r in rows})
+            # 지역마다 조사 품종이 달라 정상 운영에서도 자주 발생한다(수백 건).
+            # 건건이 WARNING으로 남기면 진짜 오류가 묻히므로 DEBUG로 두고,
+            # 수집이 끝날 때 품목별 집계만 요약한다.
+            logger.debug(
+                f"[품종 없음] item={item_code or '?'} kind={kind_code!r} — "
+                f"응답 품종={varieties} — 이 건 건너뜀"
+            )
+            return None
+
+    if not kamis_rank:
+        return candidates[0]
+
+    for row in candidates:
         if row.get("grd_nm") == kamis_rank:
             return row
-    # 매칭 실패: 조용히 rows[0]을 쓰면 다른 품종 가격이 저장되므로 결측 처리 + 경고
-    grades = sorted({r.get("grd_nm") for r in rows})
-    varieties = sorted({r.get("vrty_cd") for r in rows})
-    logger.warning(
-        f"[등급 매칭 실패] rank={kamis_rank!r} kind={kind_code!r} — "
-        f"응답 등급={grades} 품종={varieties} — 이 건 건너뜀"
+
+    grades = sorted({r.get("grd_nm") for r in candidates})
+    logger.debug(
+        f"[등급 없음] item={item_code or '?'} kind={kind_code!r} rank={kamis_rank!r} — "
+        f"해당 품종의 응답 등급={grades} — 이 건 건너뜀"
     )
     return None
 

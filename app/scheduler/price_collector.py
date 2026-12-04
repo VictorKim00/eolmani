@@ -9,6 +9,7 @@ APScheduler 설정 및 가격 수집 작업.
 
 import asyncio
 import logging
+from collections import Counter
 from datetime import date, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -79,7 +80,7 @@ def _insert_ignore(db, item_id: int, price: float, recorded_date: date, region_c
     )
 
 
-async def _collect_national(db, items: list[Item]) -> int:
+async def _collect_national(db, items: list[Item], skipped: Counter) -> int:
     """최근일자 API → 전국 평균 가격 수집."""
     saved = 0
     for item in items:
@@ -90,8 +91,9 @@ async def _collect_national(db, items: list[Item]) -> int:
                 item.kamis_item_code,
                 item.kamis_kind_code or None,
             )
-            row = find_grade_row(rows, item.kamis_rank, item.kamis_kind_code or None)
+            row = find_grade_row(rows, item.kamis_rank, item.kamis_kind_code or None, item.code)
             if row is None:
+                skipped[item.code] += 1
                 continue
 
             exmn_ymd_str = row.get("exmn_ymd", "")
@@ -122,7 +124,7 @@ async def _collect_national(db, items: list[Item]) -> int:
     return saved
 
 
-async def _collect_regional(db, items: list[Item], today: date) -> int:
+async def _collect_regional(db, items: list[Item], today: date, skipped: Counter) -> int:
     """기간별 API → 지역별 가격 수집 (품목당 1 call, 전 지역·최근 N일 포함).
 
     소매가 공표 지연 때문에 today 단일일이 아니라 [today-LOOKBACK, today] 구간을
@@ -163,8 +165,9 @@ async def _collect_regional(db, items: list[Item], today: date) -> int:
                 for ymd, date_rows in by_date.items():
                     if not ymd:
                         continue
-                    row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None)
+                    row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None, item.code)
                     if row is None:
+                        skipped[item.code] += 1
                         continue
                     price = _parse_price(row.get("exmn_dd_prc"))
                     if not price:
@@ -202,14 +205,22 @@ async def collect_prices(trigger: str = "schedule") -> None:
         national = regional = 0
         try:
             items: list[Item] = db.query(Item).all()
+            skipped: Counter = Counter()
 
-            national = await _collect_national(db, items)
+            national = await _collect_national(db, items, skipped)
             db.commit()
             logger.info(f"[수집/전국] {national}건")
 
-            regional = await _collect_regional(db, items, today)
+            regional = await _collect_regional(db, items, today, skipped)
             db.commit()
             logger.info(f"[수집/지역] {regional}건")
+
+            if skipped:
+                # 지역마다 조사 품종·등급이 달라 일부 건너뛰는 건 정상이다.
+                # 다만 특정 품목이 전 지역에서 계속 건너뛰어지면 코드 매핑이
+                # 계절 변화를 못 따라간 것이므로, 상위 품목을 한 줄로 남긴다.
+                top = ", ".join(f"{code}:{n}" for code, n in skipped.most_common(8))
+                logger.info(f"[수집/건너뜀] 품종·등급 불일치 {sum(skipped.values())}건 — {top}")
 
             logger.info(f"[수집 완료] {today} — total {national + regional}건")
             finish_run(run_id, ok=True, national=national, regional=regional)
@@ -275,7 +286,7 @@ async def backfill_prices(date_from: date, date_to: date) -> None:
                         by_date.setdefault(d, []).append(row)
 
                     for ymd, date_rows in by_date.items():
-                        row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None)
+                        row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None, item.code)
                         if row is None:
                             continue
                         price = _parse_price(row.get("exmn_dd_prc"))

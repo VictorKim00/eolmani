@@ -22,15 +22,17 @@ ITEMS = [
     {"code": "rice_10kg",  "name": "쌀 10kg",          "category": "곡물", "unit": "10kg",  "kamis_category_code": "100", "kamis_item_code": "111",  "kamis_kind_code": "10", "kamis_rank": "상품",  "group_code": "rice", "variant_label": "10kg",  "sort_order": 2},
     {"code": "glutinous_rice", "name": "찹쌀",         "category": "곡물", "unit": "1kg",   "kamis_category_code": "100", "kamis_item_code": "112",  "kamis_kind_code": "01", "kamis_rank": "상품"},
     {"code": "sweet_potato",   "name": "고구마",       "category": "곡물", "unit": "1kg",   "kamis_category_code": "100", "kamis_item_code": "151",  "kamis_kind_code": "00", "kamis_rank": "상품"},
-    {"code": "potato",         "name": "감자",         "category": "곡물", "unit": "100g",  "kamis_category_code": "100", "kamis_item_code": "152",  "kamis_kind_code": "04", "kamis_rank": "상품"},
+    {"code": "potato",         "name": "감자",         "category": "곡물", "unit": "100g",  "kamis_category_code": "100", "kamis_item_code": "152",  "kamis_kind_code": "01", "kamis_rank": "상품"},  # 수미(노지). 시설(04)은 2026-06 이후 조사 중단
     {"code": "bean",           "name": "콩",           "category": "곡물", "unit": "500g",  "kamis_category_code": "100", "kamis_item_code": "141",  "kamis_kind_code": "01", "kamis_rank": "상품"},
     # ── 버섯 (category 300 특용작물) ────────────────────────────────
     {"code": "oyster_mushroom",  "name": "느타리버섯", "category": "채소", "unit": "100g", "kamis_category_code": "300", "kamis_item_code": "315",  "kamis_kind_code": "00", "kamis_rank": "상품"},
     {"code": "enoki_mushroom",   "name": "팽이버섯",   "category": "채소", "unit": "150g", "kamis_category_code": "300", "kamis_item_code": "316",  "kamis_kind_code": "00", "kamis_rank": "상품"},
     {"code": "king_mushroom",    "name": "새송이버섯", "category": "채소", "unit": "100g", "kamis_category_code": "300", "kamis_item_code": "317",  "kamis_kind_code": "00", "kamis_rank": "상품"},
     # ── 채소 (category 200) ─────────────────────────────────────────
+    {"code": "cabbage_fall",   "name": "배추(가을)", "category": "채소", "unit": "1포기", "kamis_category_code": "200", "kamis_item_code": "211", "kamis_kind_code": "03", "kamis_rank": "상품", "group_code": "cabbage", "variant_label": "가을배추", "sort_order": 0},
     {"code": "cabbage",        "name": "배추(월동)", "category": "채소", "unit": "1포기", "kamis_category_code": "200", "kamis_item_code": "211", "kamis_kind_code": "06", "kamis_rank": "상품", "group_code": "cabbage", "variant_label": "월동배추", "sort_order": 1},
     {"code": "cabbage_spring", "name": "배추(봄)",  "category": "채소", "unit": "1포기", "kamis_category_code": "200", "kamis_item_code": "211", "kamis_kind_code": "01", "kamis_rank": "상품", "group_code": "cabbage", "variant_label": "봄배추",  "sort_order": 2},  # 비시즌(10~5월) 데이터 없음
+    {"code": "radish_fall",    "name": "무(가을)",  "category": "채소", "unit": "1개",   "kamis_category_code": "200", "kamis_item_code": "231", "kamis_kind_code": "03", "kamis_rank": "상품", "group_code": "radish",   "variant_label": "가을무",   "sort_order": 0},
     {"code": "radish",         "name": "무(월동)",  "category": "채소", "unit": "1개",   "kamis_category_code": "200", "kamis_item_code": "231", "kamis_kind_code": "06", "kamis_rank": "상품", "group_code": "radish",   "variant_label": "월동무",   "sort_order": 1},
     {"code": "radish_spring",  "name": "무(봄)",    "category": "채소", "unit": "1개",   "kamis_category_code": "200", "kamis_item_code": "231", "kamis_kind_code": "01", "kamis_rank": "상품", "group_code": "radish",   "variant_label": "봄무",     "sort_order": 2},  # 비시즌(10~5월) 데이터 없음
     {"code": "onion",       "name": "양파",            "category": "채소", "unit": "1kg",   "kamis_category_code": "200", "kamis_item_code": "245",  "kamis_kind_code": "00", "kamis_rank": "상품"},
@@ -59,11 +61,11 @@ ITEMS = [
     {"code": "paprika",         "name": "파프리카",       "category": "채소", "unit": "1개",   "kamis_category_code": "200", "kamis_item_code": "256",  "kamis_kind_code": "00", "kamis_rank": "상품"},
     {"code": "mini_cabbage",    "name": "알배기배추",     "category": "채소", "unit": "1포기", "kamis_category_code": "200", "kamis_item_code": "279",  "kamis_kind_code": "00", "kamis_rank": "상품"},
     {"code": "broccoli",        "name": "브로콜리",       "category": "채소", "unit": "1개",   "kamis_category_code": "200", "kamis_item_code": "280",  "kamis_kind_code": "00", "kamis_rank": "상품"},
-    {"code": "cherry_tomato",   "name": "방울토마토",     "category": "채소", "unit": "1kg",   "kamis_category_code": "200", "kamis_item_code": "422",  "kamis_kind_code": "01", "kamis_rank": "상품"},
+    {"code": "cherry_tomato",   "name": "방울토마토",     "category": "채소", "unit": "1kg",   "kamis_category_code": "200", "kamis_item_code": "422",  "kamis_kind_code": "02", "kamis_rank": "상품"},  # 대추방울토마토. 01은 조사 중단
     # ── 과일 (category 400 + KAMIS 200 일부) ────────────────────────
     {"code": "apple",           "name": "사과",           "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "411",  "kamis_kind_code": "07", "kamis_rank": "상품"},  # 홍로(추석사과, 9월 출하). 후지(05)는 10~11월 출하라 9월엔 조사 끊김
     {"code": "pear",            "name": "배",             "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "412",  "kamis_kind_code": "01", "kamis_rank": "상품"},
-    {"code": "mandarin",        "name": "감귤",           "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "415",  "kamis_kind_code": "02", "kamis_rank": "M과"},  # 시설 감귤(연중 조사). 노지(01)는 겨울만
+    {"code": "mandarin",        "name": "감귤",           "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "415",  "kamis_kind_code": "01", "kamis_rank": "M과"},  # 노지 감귤. 시설(02)은 2026-11 이후 조사 중단
     {"code": "strawberry",      "name": "딸기",           "category": "과일", "unit": "500g",  "kamis_category_code": "200", "kamis_item_code": "226",  "kamis_kind_code": "00", "kamis_rank": "상품"},
     {"code": "watermelon",      "name": "수박",           "category": "과일", "unit": "1개",   "kamis_category_code": "200", "kamis_item_code": "221",  "kamis_kind_code": "00", "kamis_rank": "상품"},
     {"code": "korean_melon",    "name": "참외",           "category": "과일", "unit": "10개",  "kamis_category_code": "200", "kamis_item_code": "222",  "kamis_kind_code": "00", "kamis_rank": "상품"},
@@ -87,11 +89,11 @@ ITEMS = [
     # ── 수산 (category 600) ─────────────────────────────────────────
     {"code": "hairtail",          "name": "갈치",      "category": "수산", "unit": "1마리", "kamis_category_code": "600", "kamis_item_code": "613",  "kamis_kind_code": "03", "kamis_rank": "大"},
     {"code": "mackerel",          "name": "고등어",    "category": "수산", "unit": "1마리", "kamis_category_code": "600", "kamis_item_code": "611",  "kamis_kind_code": "05", "kamis_rank": "大"},
-    {"code": "squid",             "name": "오징어",    "category": "수산", "unit": "1마리", "kamis_category_code": "600", "kamis_item_code": "619",  "kamis_kind_code": "03", "kamis_rank": "大"},  # 연근해 신선냉장(일일 조사). 냉동(04)·中등급은 조사 안 함
+    {"code": "squid",             "name": "오징어",    "category": "수산", "unit": "1마리", "kamis_category_code": "600", "kamis_item_code": "619",  "kamis_kind_code": "04", "kamis_rank": "大"},  # 연근해 냉동. 신선냉장(03)은 2026-10 이후 조사 중단
     {"code": "croaker",           "name": "조기",      "category": "수산", "unit": "1마리", "kamis_category_code": "600", "kamis_item_code": "614",  "kamis_kind_code": "06", "kamis_rank": "中"},
     {"code": "spanish_mackerel",  "name": "삼치",      "category": "수산", "unit": "1마리", "kamis_category_code": "600", "kamis_item_code": "616",  "kamis_kind_code": "01", "kamis_rank": "大"},
     {"code": "pollack",           "name": "명태",      "category": "수산", "unit": "1마리", "kamis_category_code": "600", "kamis_item_code": "615",  "kamis_kind_code": "04", "kamis_rank": "大"},
-    {"code": "laver",             "name": "김",        "category": "수산", "unit": "10장",  "kamis_category_code": "600", "kamis_item_code": "641",  "kamis_kind_code": "00", "kamis_rank": "중품"},
+    {"code": "laver",             "name": "김",        "category": "수산", "unit": "10장",  "kamis_category_code": "600", "kamis_item_code": "641",  "kamis_kind_code": "00", "kamis_rank": None},  # 마른김. 이 품목은 grd_nm이 '-' 뿐이라 등급 지정 불가
 ]
 # fmt: on
 

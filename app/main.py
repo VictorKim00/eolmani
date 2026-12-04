@@ -76,6 +76,18 @@ GROUP_DISPLAY_NAMES: dict[str, str] = {
 }
 
 
+def _group_default(variants: list):
+    """그룹 카드 대표로 쓸 변형 선택.
+
+    배추·무처럼 계절마다 조사 품종이 바뀌는 그룹은 sort_order 1순위가 비시즌이라
+    몇 달째 멈춘 가격이 대표로 뜬다(월동배추는 5월이 마지막 조사였다).
+    조사가 가장 최근인 변형을 대표로 삼고, 전부 오래됐으면 원래 순서를 따른다.
+    """
+    judgeable = [v for v in variants if v.freshness != "stale"]
+    pool = judgeable or variants
+    return max(pool, key=lambda v: v.recorded_date)
+
+
 def _build_category_cards(items_in_cat: list) -> list:
     """
     카테고리 내 품목을 group_code 기준으로 묶어 카드 목록을 반환.
@@ -104,7 +116,7 @@ def _build_category_cards(items_in_cat: list) -> list:
                     "is_group": True,
                     "group_code": item.group_code,
                     "group_name": GROUP_DISPLAY_NAMES.get(item.group_code, item.name),
-                    "default": variants[0],
+                    "default": _group_default(variants),
                     "variants": variants,
                 })
                 seen_groups.add(item.group_code)
