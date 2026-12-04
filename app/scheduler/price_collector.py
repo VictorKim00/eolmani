@@ -52,6 +52,12 @@ _collect_lock = asyncio.Lock()
 # 막히면 06:00 트리거가 1초만 늦어도 그날 실행이 조용히 폐기된다(실제 발생).
 _MISFIRE_GRACE_SECONDS = 3600
 
+# "최근 날짜로 저장된 게 있는가"를 판단하는 창.
+# 최근일자 API는 품종별 마지막 조사 행을 계속 돌려주므로, 제철이 끝난 품종도
+# 그 옛 날짜로 매일 다시 저장된다(월동배추의 5/18 행). 그래서 단순히 "저장 0건"
+# 으로는 매핑 이상을 못 잡는다 — 최근 날짜 저장분만 센다.
+_RECENT_SAVE_WINDOW_DAYS = 7
+
 # 지역별 소매가는 조사일로부터 며칠 늦게 공표된다. 수집 시점의 "오늘"만 조회하면
 # 항상 0건이 되므로, 매 수집마다 최근 N일 구간을 다시 훑어 누락분을 채운다.
 _REGIONAL_LOOKBACK_DAYS = 5
@@ -88,7 +94,9 @@ def _insert_ignore(db, item_id: int, price: float, recorded_date: date, region_c
     )
 
 
-async def _collect_national(db, items: list[Item], skipped: Counter) -> int:
+async def _collect_national(
+    db, items: list[Item], skipped: Counter, saved_by_item: Counter
+) -> int:
     """최근일자 API → 전국 평균 가격 수집."""
     saved = 0
     for item in items:
@@ -99,7 +107,7 @@ async def _collect_national(db, items: list[Item], skipped: Counter) -> int:
                 item.kamis_item_code,
                 item.kamis_kind_code or None,
             )
-            row = find_grade_row(rows, item.kamis_rank, item.kamis_kind_code or None, item.code)
+            row = find_grade_row(rows, item.kamis_rank, item.kamis_kind_code or None, item.code, item.unit)
             if row is None:
                 skipped[item.code] += 1
                 continue
@@ -113,6 +121,8 @@ async def _collect_national(db, items: list[Item], skipped: Counter) -> int:
             if price:
                 _upsert(db, item.id, price, price_date, "")
                 saved += 1
+                if price_date >= today_kst() - timedelta(days=_RECENT_SAVE_WINDOW_DAYS):
+                    saved_by_item[item.code] += 1
 
                 avg_prc = _parse_price(row.get("yy1_bfr_prc"))
                 if avg_prc:
@@ -132,7 +142,9 @@ async def _collect_national(db, items: list[Item], skipped: Counter) -> int:
     return saved
 
 
-async def _collect_regional(db, items: list[Item], today: date, skipped: Counter) -> int:
+async def _collect_regional(
+    db, items: list[Item], today: date, skipped: Counter, api_rows: Counter, saved_by_item: Counter
+) -> int:
     """기간별 API → 지역별 가격 수집 (품목당 1 call, 전 지역·최근 N일 포함).
 
     소매가 공표 지연 때문에 today 단일일이 아니라 [today-LOOKBACK, today] 구간을
@@ -155,6 +167,7 @@ async def _collect_regional(db, items: list[Item], today: date, skipped: Counter
             if not rows:
                 continue
 
+            api_rows[item.code] += len(rows)
             by_region = group_by_region(rows)
             for sgg_cd, region_rows in by_region.items():
                 # '1000'=전국(축산 등 recent API에 없는 품목), 그 외 시군구 코드
@@ -173,7 +186,7 @@ async def _collect_regional(db, items: list[Item], today: date, skipped: Counter
                 for ymd, date_rows in by_date.items():
                     if not ymd:
                         continue
-                    row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None, item.code)
+                    row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None, item.code, item.unit)
                     if row is None:
                         skipped[item.code] += 1
                         continue
@@ -187,11 +200,44 @@ async def _collect_regional(db, items: list[Item], today: date, skipped: Counter
                     else:
                         _upsert(db, item.id, price, price_date, target_region)
                     saved += 1
+                    if price_date >= today - timedelta(days=_RECENT_SAVE_WINDOW_DAYS):
+                        saved_by_item[item.code] += 1
 
         except Exception as e:
             logger.warning(f"[지역/{item.code}] 기간별 실패: {e}")
 
     return saved
+
+
+def _find_mapping_drift(
+    items: list[Item], api_rows: Counter, saved_by_item: Counter
+) -> list[str]:
+    """조사 품종·등급·단위가 바뀌어 매핑을 손봐야 하는 품목을 찾는다.
+
+    판단: 기간별 API가 **최근 구간에** 데이터를 주는데 최근 날짜로 하나도 저장되지
+    않았다면 매핑이 현재 조사와 어긋난 것이다. (최근일자 API는 품종별 '마지막'
+    행을 계속 돌려주므로 세지 않는다 — 제철 끝난 품목까지 걸린다.)
+
+    단, **그룹은 한 덩어리로 본다.** 배추는 봄·가을·월동이 계절마다 번갈아
+    조사되므로 월동배추가 지금 비는 건 정상이다. 같은 그룹에서 아무도 최근
+    데이터를 못 받을 때만 매핑 문제로 본다.
+    """
+    by_group: dict[str, list[Item]] = {}
+    singles: list[Item] = []
+    for item in items:
+        if item.group_code:
+            by_group.setdefault(item.group_code, []).append(item)
+        else:
+            singles.append(item)
+
+    def drifted(group: list[Item]) -> bool:
+        has_api = any(api_rows[i.code] > 0 for i in group)
+        has_save = any(saved_by_item[i.code] > 0 for i in group)
+        return has_api and not has_save
+
+    flagged = [i.code for i in singles if drifted([i])]
+    flagged += [f"{code}(그룹)" for code, group in by_group.items() if drifted(group)]
+    return sorted(flagged)
 
 
 async def collect_prices(trigger: str = "schedule") -> None:
@@ -214,21 +260,34 @@ async def collect_prices(trigger: str = "schedule") -> None:
         try:
             items: list[Item] = db.query(Item).all()
             skipped: Counter = Counter()
+            api_rows: Counter = Counter()
+            saved_by_item: Counter = Counter()
 
-            national = await _collect_national(db, items, skipped)
+            national = await _collect_national(db, items, skipped, saved_by_item)
             db.commit()
             logger.info(f"[수집/전국] {national}건")
 
-            regional = await _collect_regional(db, items, today, skipped)
+            regional = await _collect_regional(db, items, today, skipped, api_rows, saved_by_item)
             db.commit()
             logger.info(f"[수집/지역] {regional}건")
 
             if skipped:
                 # 지역마다 조사 품종·등급이 달라 일부 건너뛰는 건 정상이다.
-                # 다만 특정 품목이 전 지역에서 계속 건너뛰어지면 코드 매핑이
-                # 계절 변화를 못 따라간 것이므로, 상위 품목을 한 줄로 남긴다.
                 top = ", ".join(f"{code}:{n}" for code, n in skipped.most_common(8))
                 logger.info(f"[수집/건너뜀] 품종·등급 불일치 {sum(skipped.values())}건 — {top}")
+
+            # 기간별 API가 **최근 구간에** 그 품목 데이터를 주는데 한 건도 저장되지
+            # 않았다면, 조사 품종·등급·단위가 바뀐 것이다(계절 교체).
+            # 제철이 끝나 최근 구간에 아무것도 없는 품목은 여기 안 걸린다 — 정상이다.
+            # (최근일자 API는 품종별 '마지막' 행을 계속 돌려주므로 세지 않는다)
+            # 최근 창 안에 저장된 게 하나도 없으면 매핑이 현재 조사와 어긋난 것이다
+            needs_review = _find_mapping_drift(items, api_rows, saved_by_item)
+            if needs_review:
+                logger.warning(
+                    f"[매핑 점검 필요] {len(needs_review)}개 — 기간별 API에 데이터가 있는데 "
+                    f"최근 날짜로 하나도 저장되지 않았습니다(품종·등급·단위 변경 의심): "
+                    f"{', '.join(needs_review)}"
+                )
 
             logger.info(f"[수집 완료] {today} — total {national + regional}건")
             finish_run(run_id, ok=True, national=national, regional=regional)
@@ -306,7 +365,7 @@ async def backfill_prices(date_from: date, date_to: date) -> None:
                         by_date.setdefault(d, []).append(row)
 
                     for ymd, date_rows in by_date.items():
-                        row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None, item.code)
+                        row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None, item.code, item.unit)
                         if row is None:
                             continue
                         price = _parse_price(row.get("exmn_dd_prc"))

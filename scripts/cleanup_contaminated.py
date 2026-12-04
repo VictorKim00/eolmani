@@ -19,6 +19,14 @@
 (감자·감귤·방울토마토·오징어는 새 매핑이 저장돼 있던 품종과 일치해 그대로 유효,
 오이(취청)·느타리버섯은 전국 조사가 살아 있어 지역별 결측이 31일 내 자연 해소).
 
+두 번째 정리 대상 — 조사 단위 변경:
+  깻잎은 2026-07 중순에 KAMIS 조사 단위가 100g → 50g으로 바뀌었다. 우리는 그걸
+  모른 채 같은 품목에 이어 붙여서 차트에 -50% 계단이 생겼다
+  (7/14 1,900원 → 7/15 951원). 단위가 다르면 다른 숫자라 이어 붙일 수 없다.
+  전환기(6/26~7/14)에는 두 단위가 번갈아 들어와 일괄 환산도 못 한다.
+  → 2026-07-15 **이전** 행을 지워 50g 기준으로만 남긴다.
+  (커밋 이후로는 unit_matches 가드가 같은 일을 막는다)
+
 실행:
     python scripts/cleanup_contaminated.py          # 미리보기(기본)
     python scripts/cleanup_contaminated.py --apply  # 실제 삭제
@@ -43,6 +51,11 @@ TARGETS: list[tuple[str, date]] = [
     ("grape_campbell", date(2026, 11, 5)),   # 캠벨얼리 → 이후 샤인머스켓
 ]
 
+# (품목 코드, 이 날짜 **이전** 행을 삭제) — 조사 단위가 바뀐 품목
+UNIT_CHANGE_TARGETS: list[tuple[str, date]] = [
+    ("perilla", date(2026, 7, 15)),  # 100g → 50g
+]
+
 _COUNT_SQL = text("""
     SELECT count(*), min(ph.recorded_date), max(ph.recorded_date),
            count(DISTINCT ph.region_code)
@@ -57,11 +70,23 @@ _DELETE_SQL = text("""
 """)
 
 
+_UNIT_COUNT_SQL = text("""
+    SELECT count(*), min(ph.recorded_date), max(ph.recorded_date)
+    FROM price_history ph JOIN items i ON i.id = ph.item_id
+    WHERE i.code = :code AND ph.recorded_date < :cutoff
+""")
+
+_UNIT_DELETE_SQL = text("""
+    DELETE FROM price_history ph USING items i
+    WHERE i.id = ph.item_id AND i.code = :code AND ph.recorded_date < :cutoff
+""")
+
+
 def main(apply: bool) -> int:
     db = SessionLocal()
     total = 0
     try:
-        print("대상: 지역 행 중 기준일 이후 (전국 평균 행은 유지)\n")
+        print("1) 품종 오염 — 지역 행 중 기준일 이후 (전국 평균 행은 유지)\n")
         for code, cutoff in TARGETS:
             n, dmin, dmax, regions = db.execute(
                 _COUNT_SQL, {"code": code, "cutoff": cutoff}
@@ -71,6 +96,17 @@ def main(apply: bool) -> int:
             print(f"  {code:16s} 기준일 {cutoff}  삭제대상 {n:6,d}행  {span}  지역 {regions}곳")
             if apply and n:
                 db.execute(_DELETE_SQL, {"code": code, "cutoff": cutoff})
+
+        print("\n2) 조사 단위 변경 — 기준일 **이전** 행 전체 (전국·지역 모두)\n")
+        for code, cutoff in UNIT_CHANGE_TARGETS:
+            n, dmin, dmax = db.execute(
+                _UNIT_COUNT_SQL, {"code": code, "cutoff": cutoff}
+            ).one()
+            total += n or 0
+            span = f"{dmin} ~ {dmax}" if n else "-"
+            print(f"  {code:16s} 기준일 {cutoff}  삭제대상 {n:6,d}행  {span}")
+            if apply and n:
+                db.execute(_UNIT_DELETE_SQL, {"code": code, "cutoff": cutoff})
 
         print(f"\n  합계 {total:,}행")
         if apply:

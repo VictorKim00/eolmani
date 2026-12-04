@@ -9,6 +9,7 @@ APIs (KAMIS 데이터, WAF 우회):
 """
 
 import logging
+import re
 from collections import defaultdict
 
 import httpx
@@ -130,11 +131,36 @@ async def fetch_per_day(
     return rows
 
 
+_UNIT_RE = re.compile(r"(\d+)\s*([^\d\s]+)")
+
+
+def unit_matches(row: dict, expected_unit: str) -> bool:
+    """응답의 조사 단위가 우리가 표시하는 단위와 같은지.
+
+    KAMIS는 조사 단위를 바꾸기도 한다 — 깻잎은 2026-07 중순에 100g→50g으로
+    바뀌었고, 우리는 그걸 모른 채 같은 품목에 이어 붙여서 가격이 절반으로
+    꺾이는 계단이 생겼다(7/14 1,900원 → 7/15 951원). 단위가 다르면 다른
+    숫자이므로 섞으면 안 된다.
+
+    expected_unit이 비었거나 형식을 못 읽으면 검사하지 않는다.
+    """
+    m = _UNIT_RE.fullmatch(expected_unit.strip()) if expected_unit else None
+    if m is None:
+        return True
+    want_size, want_unit = int(m.group(1)), m.group(2)
+    try:
+        got_size = int(row.get("unit_sz"))
+    except (TypeError, ValueError):
+        return True  # 응답에 단위 정보가 없으면 판단하지 않는다
+    return got_size == want_size and row.get("unit") == want_unit
+
+
 def find_grade_row(
     rows: list[dict],
     kamis_rank: str | None,
     kind_code: str | None = None,
     item_code: str = "",
+    expected_unit: str = "",
 ) -> dict | None:
     """
     품종(vrty_cd) + 등급(grd_nm)이 모두 일치하는 row 선택. 없으면 None.
@@ -163,19 +189,28 @@ def find_grade_row(
             )
             return None
 
-    if not kamis_rank:
-        return candidates[0]
+    if kamis_rank:
+        candidates = [r for r in candidates if r.get("grd_nm") == kamis_rank]
+        if not candidates:
+            grades = sorted({r.get("grd_nm") for r in rows if not kind_code or r.get("vrty_cd") == kind_code})
+            logger.debug(
+                f"[등급 없음] item={item_code or '?'} kind={kind_code!r} rank={kamis_rank!r} — "
+                f"해당 품종의 응답 등급={grades} — 이 건 건너뜀"
+            )
+            return None
 
     for row in candidates:
-        if row.get("grd_nm") == kamis_rank:
+        if unit_matches(row, expected_unit):
             return row
 
-    grades = sorted({r.get("grd_nm") for r in candidates})
-    logger.debug(
-        f"[등급 없음] item={item_code or '?'} kind={kind_code!r} rank={kamis_rank!r} — "
-        f"해당 품종의 응답 등급={grades} — 이 건 건너뜀"
+    sizes = sorted({f"{r.get('unit_sz')}{r.get('unit')}" for r in candidates})
+    logger.warning(
+        f"[단위 변경 감지] item={item_code or '?'} 표시단위={expected_unit!r} — "
+        f"응답 단위={sizes} — 이 건 건너뜀 (품목 단위 표기를 갱신해야 합니다)"
     )
     return None
+
+
 
 
 def group_by_region(rows: list[dict]) -> dict[str, list[dict]]:

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models.collection_run import CollectionRun
 from app.services.freshness import DELAYED_MAX_DAYS, FRESH_MAX_DAYS, KST, today_kst
+from app.services.price_service import MIN_REGIONS_FOR_AVERAGE, REGIONAL_LOOKBACK_DAYS
 
 logger = logging.getLogger(__name__)
 
@@ -129,21 +130,52 @@ def get_data_health(db: Session) -> dict:
     자주 호출하는 엔드포인트라 가벼워야 한다.
     """
     today = today_kst()
+    # 사용자가 실제로 보는 기준과 같아야 한다 — 전국 평균이 끊긴 품목은 조사 지역
+    # 평균으로 대체되므로(price_service.apply_regional_average_fallback) 여기서도
+    # 같은 규칙을 쓴다. 전국 평균만 세면 화면은 6종 stale인데 모니터는 8종이라
+    # 보고 혼란스럽다.
     row = db.execute(
         text("""
-            WITH last AS (
+            WITH nat AS (
                 SELECT item_id, max(recorded_date) AS d
                 FROM price_history
                 WHERE source = 'kamis' AND region_code = ''
                 GROUP BY item_id
+            ),
+            reg AS (
+                SELECT item_id, max(recorded_date) AS d FROM (
+                    SELECT item_id, recorded_date
+                    FROM price_history
+                    WHERE source = 'kamis' AND region_code <> ''
+                      AND recorded_date >= :regional_since
+                    GROUP BY item_id, recorded_date
+                    HAVING count(*) >= :min_regions
+                ) x
+                GROUP BY item_id
+            ),
+            effective AS (
+                SELECT nat.item_id,
+                       CASE
+                         WHEN (:today - nat.d) > :delayed
+                              AND reg.d IS NOT NULL
+                              AND (:today - reg.d) <= :delayed
+                         THEN reg.d ELSE nat.d
+                       END AS d
+                FROM nat LEFT JOIN reg ON reg.item_id = nat.item_id
             )
             SELECT count(*)                                        AS total,
                    count(*) FILTER (WHERE (:today - d) <= :fresh)  AS fresh,
                    count(*) FILTER (WHERE (:today - d) > :delayed) AS stale,
                    max(d)                                          AS last_data_date
-            FROM last
+            FROM effective
         """),
-        {"today": today, "fresh": FRESH_MAX_DAYS, "delayed": DELAYED_MAX_DAYS},
+        {
+            "today": today,
+            "fresh": FRESH_MAX_DAYS,
+            "delayed": DELAYED_MAX_DAYS,
+            "regional_since": today - timedelta(days=REGIONAL_LOOKBACK_DAYS),
+            "min_regions": MIN_REGIONS_FOR_AVERAGE,
+        },
     ).one()
 
     last_ok = last_success_at()
