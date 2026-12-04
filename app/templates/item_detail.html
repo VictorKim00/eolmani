@@ -236,6 +236,7 @@
 <!-- 외부 쇼핑 링크 -->
 <a href="{{ history.coupang_url if history.coupang_url else 'https://www.coupang.com/np/search?q=' + (history.item_name | urlencode_str) }}"
    target="_blank" rel="noopener noreferrer"
+   data-item-code="{{ history.item_code }}" data-placement="item_detail"
    class="flex items-center justify-center gap-2 bg-yellow-400 hover:bg-yellow-500 text-gray-900 text-sm font-semibold rounded-xl py-2.5 mb-1 transition-colors">
   🛒 쿠팡에서 보기
 </a>
@@ -328,6 +329,25 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+  // 퍼널: view_item → view_buy_signal → click_affiliate
+  // (click_affiliate는 track.js가 위임으로 잡는다)
+  if (window.trackEvent) {
+    window.trackEvent('view_item', {
+      item_code: {{ history.item_code | tojson }},
+      category: {{ history.category | tojson }},
+      freshness: {{ history.freshness | tojson }},
+      region_code: {{ current_region_code | tojson }},
+    });
+    {% if signal is not none %}
+    window.trackEvent('view_buy_signal', {
+      item_code: {{ history.item_code | tojson }},
+      signal: {{ signal | tojson }},
+      action_type: {{ action.type | tojson }},
+    });
+    {% endif %}
+  }
+</script>
 {% if history.points|length > 0 %}
 <script>
   const allLabels = {{ chart_labels | tojson }};

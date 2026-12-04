@@ -46,6 +46,7 @@
   </script>
   {% endif %}
 
+  <script src="/static/js/track.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   {% block head_scripts %}{% endblock %}
   <style>
@@ -164,6 +165,9 @@
 
       sel.addEventListener('change', () => {
         const next = sel.value;
+        if (window.trackEvent) {
+          window.trackEvent('set_region', { region_code: next || 'nationwide' });
+        }
         localStorage.setItem(KEY, next);
         const u = new URL(window.location.href);
         if (next === '') u.searchParams.delete('region');

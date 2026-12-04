@@ -122,6 +122,7 @@
     {% for gift in event_def.gift_sets %}
     <a href="{{ gift.url if gift.url else 'https://www.coupang.com/np/search?q=' + (gift.query | urlencode_str) }}"
        target="_blank" rel="noopener noreferrer"
+       data-placement="event_giftset"
        class="text-xs bg-yellow-400 hover:bg-yellow-500 text-gray-900 font-bold px-3 py-1.5 rounded-lg transition-colors">
       {{ gift.label }}
     </a>
@@ -170,6 +171,7 @@
         </button>
         <a href="{{ item.coupang_url if item.coupang_url else 'https://www.coupang.com/np/search?q=' + (item.name | urlencode_str) }}"
            target="_blank" rel="noopener noreferrer"
+           data-item-code="{{ item.code }}" data-placement="home_hero"
            class="text-xs bg-yellow-400 hover:bg-yellow-500 text-gray-900 font-bold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
           쿠팡 →
         </a>
@@ -496,7 +498,17 @@
     });
   });
 
+  // 검색어는 타이핑마다 보내면 노이즈가 되므로 입력이 멈춘 뒤 한 번만 보낸다
+  let searchTimer = null;
+  function reportSearch() {
+    const q = searchInput.value.trim();
+    if (q.length < 2 || !window.trackEvent) return;
+    window.trackEvent('search_item', { search_term: q.toLowerCase() });
+  }
+
   searchInput.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(reportSearch, 800);
     // 검색 중 탭은 시각적으로 전체로 표시
     if (searchInput.value.trim()) {
       tabBtns.forEach(btn => {
