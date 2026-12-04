@@ -14,6 +14,10 @@ COPY app/ ./app/
 COPY migrations/ ./migrations/
 COPY alembic.ini ./
 
+# 컨테이너 타임존을 KST로 — 로그 타임스탬프가 /health/data 등 다른 출력과
+# 같은 기준이 되고, 혹시 남은 naive 날짜 계산도 한국 기준이 된다(2차 방어).
+ENV TZ=Asia/Seoul
+
 # 포트
 EXPOSE 8000
 

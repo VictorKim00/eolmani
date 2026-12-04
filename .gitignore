@@ -50,3 +50,8 @@ logs/
 
 # Jupyter
 .ipynb_checkpoints/
+
+# 제품·실행 계획 문서 — 레포가 public이므로 로컬에만 둔다.
+# 작업 내역은 커밋 메시지에, 세션 간 연속성은 Claude 메모리에 남는다.
+EOLMANI_PRODUCT_PLAN.md
+EOLMANI_EXECUTION_PLAN.md
