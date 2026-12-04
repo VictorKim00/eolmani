@@ -42,6 +42,18 @@ WEEKDAY_KO = ["월", "화", "수", "목", "금", "토", "일"]
 # (lat, lon, past_days) → (data, expiry)
 _cache: dict[tuple, tuple[list[dict], datetime]] = {}
 
+CACHE_TTL = timedelta(hours=1)
+# 실패했을 때도 만료 시각을 미뤄 둔다. 그러지 않으면 Open-Meteo가 죽어 있는 동안
+# 들어오는 모든 홈 요청이 타임아웃까지 기다렸다 실패해, 페이지가 통째로 느려진다
+# (실제로 홈 응답이 0.6초 → 9초가 됐다). 날씨는 보조 정보라 잠깐 비어도 된다.
+FAILURE_BACKOFF = timedelta(minutes=5)
+# 보조 위젯 하나 때문에 페이지 전체가 오래 기다릴 이유는 없다
+REQUEST_TIMEOUT = 4.0
+
+
+def _remember(cache_key: tuple, data: list[dict], now: datetime, ttl: timedelta) -> None:
+    _cache[cache_key] = (data, now + ttl)
+
 
 async def fetch_forecast(
     lat: float,
@@ -63,7 +75,7 @@ async def fetch_forecast(
             return cached_data
 
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
             resp = await client.get(
                 _URL,
                 params={
@@ -99,12 +111,14 @@ async def fetch_forecast(
                 "label": label,
             })
 
-        _cache[cache_key] = (result, now + timedelta(hours=1))
+        _remember(cache_key, result, now, CACHE_TTL)
         logger.info(f"[Open-Meteo] ({lat},{lon}) past={past_days}+{days}일 수신 완료")
         return result
 
     except Exception as e:
-        logger.warning(f"[Open-Meteo] 날씨 조회 실패: {e}")
-        if cache_key in _cache:
-            return _cache[cache_key][0]
-        return []
+        # 타임아웃 예외는 str()이 비어 있어 원인을 알 수 없었다 → 타입명을 함께 남긴다
+        logger.warning(f"[Open-Meteo] 날씨 조회 실패 ({type(e).__name__}): {e}")
+        stale = _cache.get(cache_key)
+        fallback = stale[0] if stale else []
+        _remember(cache_key, fallback, now, FAILURE_BACKOFF)
+        return fallback
