@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -20,7 +21,8 @@ from app.services.self_heal import maybe_self_heal
 from app.services.events_service import get_active_event, get_event
 from app.services.freshness import FRESHNESS_LABEL, today_kst
 from app.services.home_picks import fresh_ratio, pick_deals, pick_hero, signal_counts
-from app.services.price_service import get_event_summary, get_item_history, get_regional_snapshot, get_today_prices
+from app.services.price_cache import get_today_prices_cached
+from app.services.price_service import get_event_summary, get_item_history, get_regional_snapshot
 from app.services.price_stats_service import enrich_season_picks, get_month_vs_annual
 from app.services.regions import REGION_COORDS, REGION_GROUPS, REGION_LABEL, REGION_WEATHER_LABEL, REGIONS, normalize_region
 from app.services.season_service import get_this_month_season
@@ -36,6 +38,10 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+# httpx의 INFO 로그는 요청 URL 전체를 찍는다 — data.go.kr 호출은 serviceKey를
+# 쿼리스트링에 담으므로 그대로 두면 API 키가 로그에 쌓인다. WARNING으로 낮춘다.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 _SIG_ORDER: dict[str | None, int] = {"green": 0, "yellow": 1, "red": 2, None: 3}
 
@@ -166,7 +172,10 @@ async def index_head() -> Response:
 @app.get("/")
 async def index(request: Request, region: str = "", event: str = "", db: Session = Depends(get_db)):
     region_code = normalize_region(region)
-    data = get_today_prices(db, region_code=region_code)
+    # 동기 SQLAlchemy 호출이라 그대로 await 없이 부르면 이벤트 루프가 막힌다
+    # (홈 1회 = 쿼리 141회·프로덕션 9.1초 → APScheduler 트리거 misfire의 원인).
+    # threadpool로 밀어내고, 캐시로 반복 비용을 없앤다.
+    data = await run_in_threadpool(get_today_prices_cached, db, region_code)
 
     # 명절·시즌 이벤트 프리셋 (예: ?event=chuseok).
     # ?event= 명시 시 기간 무관하게 노출(공유 링크가 기간 끝나도 안 깨지게), 없으면
@@ -243,7 +252,9 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
     # 시즌 캘린더 — item_code 없는 미추적 품목 제외, 나머지에 신호등·가격·월별 통계 주입
     season = get_this_month_season()
     season["picks"] = [p for p in season["picks"] if p.get("item_code")]
-    season["picks"] = enrich_season_picks(db, season["picks"], today_date.month)
+    season["picks"] = await run_in_threadpool(
+        enrich_season_picks, db, season["picks"], today_date.month
+    )
     item_map = {i.code: i for i in data.items}
     for pick in season["picks"]:
         code = pick.get("item_code")
@@ -317,8 +328,10 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
     )
 
 
+# 동기 DB 호출만 하므로 일부러 async def가 아니다 — FastAPI가 threadpool에서
+# 실행해 이벤트 루프를 막지 않는다.
 @app.get("/items/{item_code}")
-async def item_detail(item_code: str, request: Request, region: str = "", db: Session = Depends(get_db)):
+def item_detail(item_code: str, request: Request, region: str = "", db: Session = Depends(get_db)):
     region_code = normalize_region(region)
     history = get_item_history(db, item_code, days=180, region_code=region_code)
     if history is None:

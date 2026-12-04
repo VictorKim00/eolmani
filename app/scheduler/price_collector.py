@@ -21,6 +21,7 @@ from app.models.item import Item
 from app.models.price_history import PriceHistory
 from app.services.collection_health import STALL_AFTER, finish_run, is_stalled, start_run
 from app.services.freshness import today_kst
+from app.services.price_cache import invalidate as invalidate_price_cache
 from app.services.kamis_client import (
     _parse_price,
     fetch_per_day,
@@ -212,6 +213,7 @@ async def collect_prices(trigger: str = "schedule") -> None:
 
             logger.info(f"[수집 완료] {today} — total {national + regional}건")
             finish_run(run_id, ok=True, national=national, regional=regional)
+            invalidate_price_cache()
 
         except Exception as e:
             logger.error(f"[수집 오류] {e}", exc_info=True)
