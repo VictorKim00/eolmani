@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     google_analytics_id: str = ""  # GA4 측정 ID (G-XXXXXXXXXX). 비어있으면 GA 비활성화.
     google_site_verification: str = ""  # Google Search Console HTML 태그 인증 코드
     naver_site_verification: str = ""   # 네이버 서치어드바이저 인증 코드
+    # 수집 자동 복구가 36시간 넘게 실패할 때만 호출하는 webhook (Discord/Slack).
+    # 비어 있으면 알림 없이 로그만 남긴다.
+    alert_webhook_url: str = ""
 
     @property
     def sqlalchemy_database_url(self) -> str:

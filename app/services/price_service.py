@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models.item import Item
@@ -38,6 +38,16 @@ def _change_rate(current: float, past: float | None) -> float | None:
     if past is None or past == 0 or current == 0:
         return None
     return round((current - past) / past * 100, 2)
+
+
+def _nearest_before(by_date: dict[date, float], target: date, days_back: int, window: int = 4) -> float | None:
+    """target - days_back 시점 직전 window일 이내의 값. 주말·휴일 공백 대비."""
+    wanted = target - timedelta(days=days_back)
+    for back in range(window + 1):
+        value = by_date.get(wanted - timedelta(days=back))
+        if value is not None:
+            return value
+    return None
 
 
 def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
@@ -115,6 +125,10 @@ def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
             avg_year_price=float(item.avg_year_price) if item.avg_year_price else None,
         ))
 
+    # 전국 평균이 공표되지 않는 품목은 조사 지역 평균으로 대체 (김·조기 등)
+    if region_code == "":
+        items = apply_regional_average_fallback(db, items, today)
+
     display_date = max((i.recorded_date for i in items), default=today)
     return PricesTodayResponse(date=display_date, region_code=region_code, count=len(items), items=items)
 
@@ -158,6 +172,23 @@ def get_item_history(db: Session, item_code: str, days: int = 30, region_code: s
     change_30d = _change_rate(current_price, _price_near(db, item.id, current_date - timedelta(days=30), region_code))
     change_avg = _change_rate(current_price, float(item.avg_year_price)) if item.avg_year_price else None
 
+    last_date = latest_row.recorded_date if latest_row else None
+    price_source = "national"
+    region_count = None
+
+    # 전국 평균이 공표되지 않는 품목(김·조기 등)은 조사 지역 평균으로 대체한다.
+    # 홈 카드와 같은 기준이어야 한다 — get_today_prices의 대체 로직과 짝이다.
+    if region_code == "" and get_freshness(last_date) == "stale":
+        series = regional_average_series(db, item.id, today_kst() - timedelta(days=days))
+        if series and get_freshness(series[-1][0]) != "stale":
+            points = [PriceHistoryPoint(date=d, price=p) for d, p, _ in series]
+            last_date, current_price, region_count = series[-1]
+            price_source = "regional_avg"
+            by_date = {d: p for d, p, _ in series}
+            change_7d = _change_rate(current_price, _nearest_before(by_date, last_date, 7))
+            change_30d = _change_rate(current_price, _nearest_before(by_date, last_date, 30))
+            change_avg = _change_rate(current_price, float(item.avg_year_price)) if item.avg_year_price else None
+
     return PriceHistoryResponse(
         item_code=item.code,
         item_name=item.name,
@@ -170,9 +201,11 @@ def get_item_history(db: Session, item_code: str, days: int = 30, region_code: s
         change_avg=change_avg,
         points=points,
         coupang_url=item.coupang_url,
-        last_date=latest_row.recorded_date if latest_row else None,
-        freshness=get_freshness(latest_row.recorded_date if latest_row else None),
-        days_since=days_since(latest_row.recorded_date if latest_row else None),
+        last_date=last_date,
+        freshness=get_freshness(last_date),
+        days_since=days_since(last_date),
+        price_source=price_source,
+        source_region_count=region_count,
     )
 
 
@@ -281,3 +314,105 @@ def get_event_summary(db: Session, items: list[PriceItem], item_codes_ordered: l
         "yoy_pct": yoy_pct,
         "yoy_covered_count": len(yoy_covered),
     }
+
+
+# ── 전국 평균 대체 ────────────────────────────────────────────────
+# 김·조기처럼 기간별 API에 전국 코드(sgg_cd=1000)가 없는 품목은 전국 평균이
+# 공표되지 않는다. 지역 가격은 매일 들어오는데 기본 화면(전국 평균)에서는
+# 몇 달 전 값이 "오래된 가격"으로 떠 있었다. 조사 지역 평균으로 대신 보여주되,
+# 공식 전국 평균과 섞이지 않도록 price_source로 구분한다.
+
+# 이보다 적은 지역이 조사된 날은 평균이라 부르기 어렵다
+MIN_REGIONS_FOR_AVERAGE = 5
+# 이 기간 안에 지역 조사가 있어야 대체한다
+REGIONAL_LOOKBACK_DAYS = 7
+
+_REGIONAL_AVG_SQL = text("""
+    WITH recent AS (
+        SELECT item_id, recorded_date, price
+        FROM price_history
+        WHERE source = 'kamis' AND region_code <> '' AND recorded_date >= :since
+    ),
+    latest AS (
+        SELECT item_id, max(recorded_date) AS d FROM recent GROUP BY item_id
+    )
+    SELECT r.item_id, l.d AS recorded_date, avg(r.price) AS price, count(*) AS regions
+    FROM recent r
+    JOIN latest l ON l.item_id = r.item_id AND r.recorded_date = l.d
+    GROUP BY r.item_id, l.d
+    HAVING count(*) >= :min_regions
+""")
+
+
+def apply_regional_average_fallback(
+    db: Session, items: list[PriceItem], today: date | None = None
+) -> list[PriceItem]:
+    """전국 평균이 지역 조사보다 오래된 품목을 지역 평균으로 대체한다.
+
+    전국 평균 목록(region_code='')에만 쓴다. 지역을 고른 사용자는 그 지역의
+    실제 가격을 봐야 하므로 대체하지 않는다.
+    """
+    if not items:
+        return items
+
+    today = today or today_kst()
+    rows = db.execute(
+        _REGIONAL_AVG_SQL,
+        {
+            "since": today - timedelta(days=REGIONAL_LOOKBACK_DAYS),
+            "min_regions": MIN_REGIONS_FOR_AVERAGE,
+        },
+    ).all()
+    by_item = {r.item_id: r for r in rows}
+
+    for idx, item in enumerate(items):
+        # **전국 평균이 아예 끊긴 품목만** 대체한다.
+        # 공표 지연으로 전국 평균이 2~3일 늦는 건 정상이고, 그것까지 지역 평균으로
+        # 갈아끼우면 거의 모든 품목이 대체돼(실측 50/66) 공식 수치가 사라진다.
+        if item.freshness != "stale":
+            continue
+        row = by_item.get(item.item_id)
+        if row is None:
+            continue
+        if get_freshness(row.recorded_date, today) == "stale":
+            continue  # 지역도 오래됐으면 대체할 이유가 없다
+
+        price = float(row.price)
+        items[idx] = item.model_copy(update={
+            "price": price,
+            "recorded_date": row.recorded_date,
+            "freshness": get_freshness(row.recorded_date, today),
+            "days_since": days_since(row.recorded_date, today),
+            "price_source": "regional_avg",
+            "source_region_count": row.regions,
+            # 지역 평균 시계열을 따로 만들지 않으므로 기간 변동률은 비운다.
+            # 전국 평균 이력과 섞어서 계산하면 품종 교체처럼 가짜 변동이 생긴다.
+            "change_7d": None,
+            "change_30d": None,
+            "change_avg": _change_rate(price, item.avg_year_price),
+        })
+    return items
+
+
+def regional_average_series(
+    db: Session, item_id: int, since: date, min_regions: int = MIN_REGIONS_FOR_AVERAGE
+) -> list[tuple[date, float, int]]:
+    """날짜별 조사 지역 평균 시계열. (날짜, 평균가, 지역 수)
+
+    전국 평균이 공표되지 않는 품목의 상세 페이지용. 홈 카드만 대체하고 상세는
+    옛 전국 평균을 그대로 두면, 같은 품목이 홈에서는 최신·상세에서는 오래된
+    가격으로 보여 더 혼란스럽다.
+    """
+    rows = db.execute(
+        text("""
+            SELECT recorded_date, avg(price) AS price, count(*) AS regions
+            FROM price_history
+            WHERE item_id = :item_id AND source = 'kamis' AND region_code <> ''
+              AND recorded_date >= :since
+            GROUP BY recorded_date
+            HAVING count(*) >= :min_regions
+            ORDER BY recorded_date
+        """),
+        {"item_id": item_id, "since": since, "min_regions": min_regions},
+    ).all()
+    return [(r.recorded_date, float(r.price), r.regions) for r in rows]

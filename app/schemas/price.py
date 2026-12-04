@@ -26,6 +26,11 @@ class PriceItem(BaseModel):
     days_since: int | None = None
     # 신호 근거 표시용 — change_avg(%)만으로는 "작년 이맘때 6,500원"을 보여줄 수 없다
     avg_year_price: float | None = None
+    # "national" = 공공데이터포털이 준 전국 평균
+    # "regional_avg" = 전국 평균이 공표되지 않아 조사 지역 가격을 우리가 평균 낸 값.
+    #   라벨을 구분해야 한다 — 공식 전국 평균과 산출 방식이 다르다.
+    price_source: str = "national"
+    source_region_count: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -57,3 +62,5 @@ class PriceHistoryResponse(BaseModel):
     last_date: date | None = None   # 해당 지역 마지막 조사일
     freshness: str = "fresh"
     days_since: int | None = None
+    price_source: str = "national"      # national | regional_avg
+    source_region_count: int | None = None

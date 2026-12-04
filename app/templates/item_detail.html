@@ -83,7 +83,16 @@
         <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-600 font-medium">⚠ 오래된 가격</span>
         {% endif %}
       </div>
-      <p class="text-xs text-gray-400">{{ history.unit }} · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span> · 공공데이터포털 {{ current_region_label }}</p>
+      <p class="text-xs text-gray-400">{{ history.unit }} · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span> ·
+        {% if history.price_source == 'regional_avg' %}
+        공공데이터포털 조사 지역 {{ history.source_region_count }}곳 평균
+        {% else %}
+        공공데이터포털 {{ current_region_label }}
+        {% endif %}
+      </p>
+      {% if history.price_source == 'regional_avg' %}
+      <p class="text-xs text-gray-400 mt-0.5">이 품목은 전국 평균이 공표되지 않아, 조사된 지역 가격을 평균 낸 값이에요</p>
+      {% endif %}
       {% if history.last_date %}
       <p class="text-xs mt-0.5 {% if history.freshness == 'stale' %}text-gray-500 font-medium{% else %}text-gray-300{% endif %}">
         마지막 조사 {{ history.last_date }}{% if history.days_since %} ({{ history.days_since }}일 전){% endif %}

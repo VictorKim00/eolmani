@@ -58,6 +58,8 @@
     <p class="text-xs text-gray-500 mt-1">
       {% if is_stale %}
       마지막 조사 {{ item.recorded_date }}
+      {% elif item.price_source == 'regional_avg' %}
+      조사 지역 {{ item.source_region_count }}곳 평균 · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span>
       {% else %}
       {{ current_region_label }} · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span>
       {% endif %}
@@ -388,6 +390,8 @@
             {% if def.variant_label %}<span class="text-gray-400">{{ def.variant_label }} 기준</span> · {% endif %}
             {% if def_stale %}
             마지막 조사 {{ def.recorded_date }}
+            {% elif def.price_source == 'regional_avg' %}
+            조사 지역 {{ def.source_region_count }}곳 평균 · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span>
             {% else %}
             {{ current_region_label }} · <span class="bg-gray-100 text-gray-400 text-[10px] px-1 py-0.5 rounded">소매가</span>
             {% endif %}

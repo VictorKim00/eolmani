@@ -20,8 +20,16 @@ from sqlalchemy.dialects.postgresql import insert
 from app.database import SessionLocal
 from app.models.item import Item
 from app.models.price_history import PriceHistory
-from app.services.collection_health import STALL_AFTER, finish_run, is_stalled, start_run
-from app.services.freshness import today_kst
+from app.services.alerts import notify
+from app.services.collection_health import (
+    STALL_AFTER,
+    UNHEALTHY_AFTER,
+    finish_run,
+    is_stalled,
+    last_success_at,
+    start_run,
+)
+from app.services.freshness import KST, today_kst
 from app.services.price_cache import invalidate as invalidate_price_cache
 from app.services.kamis_client import (
     _parse_price,
@@ -247,6 +255,18 @@ async def collect_if_stalled(trigger: str) -> bool:
         f"{trigger} 경로로 복구 시도"
     )
     await collect_prices(trigger=trigger)
+
+    # 복구를 시도했는데도 36시간을 넘긴 상태면 자동 복구로는 안 되는 상황이다.
+    # 이때만 사람을 부른다 (한두 번의 실패는 워치독·자가치유가 알아서 메운다).
+    if is_stalled(UNHEALTHY_AFTER):
+        last_ok = last_success_at()
+        unhealthy_hours = int(UNHEALTHY_AFTER.total_seconds() // 3600)
+        await notify(
+            f"⚠️ 얼마니 가격 수집이 {unhealthy_hours}시간 넘게 복구되지 않습니다.\n"
+            f"마지막 성공 수집: {last_ok.astimezone(KST).isoformat() if last_ok else '기록 없음'}\n"
+            f"자동 복구 시도: {trigger}\n"
+            f"상태 확인: https://www.eolmani.com/health/data"
+        )
     return True
 
 
