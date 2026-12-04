@@ -16,6 +16,7 @@ from app.database import get_db
 from app.models.item import Item as ItemModel
 from app.scheduler.price_collector import collect_if_stalled, collect_prices, start_scheduler, stop_scheduler
 from app.services.collection_health import get_data_health
+from app.services.self_heal import maybe_self_heal
 from app.services.events_service import get_active_event, get_event
 from app.services.freshness import FRESHNESS_LABEL, today_kst
 from app.services.home_picks import fresh_ratio, pick_deals, pick_hero, signal_counts
@@ -127,6 +128,14 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 
 _NON_CANONICAL_HOSTS = {"railway.app", "eolmani.com"}  # www 없는 루트 도메인 + railway 서브도메인
+
+
+@app.middleware("http")
+async def self_heal_on_traffic(request: Request, call_next):
+    """요청 트래픽을 수집 정체 점검 계기로 쓴다 (app/services/self_heal.py 참고).
+    대부분의 요청은 타임스탬프 비교 한 번으로 끝나고, 실제 점검은 백그라운드."""
+    await maybe_self_heal()
+    return await call_next(request)
 
 
 @app.middleware("http")

@@ -228,8 +228,9 @@ async def collect_if_stalled(trigger: str) -> bool:
     """
     if not is_stalled():
         return False
+    hours = int(STALL_AFTER.total_seconds() // 3600)
     logger.warning(
-        f"[수집 정체 감지] 마지막 성공 수집이 {STALL_AFTER} 초과 — "
+        f"[수집 정체 감지] 마지막 성공 수집이 {hours}시간 초과 — "
         f"{trigger} 경로로 복구 시도"
     )
     await collect_prices(trigger=trigger)
