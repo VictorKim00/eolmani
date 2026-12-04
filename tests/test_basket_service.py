@@ -103,3 +103,47 @@ def test_nationwide_request_has_no_self_comparison(prices) -> None:
     prices[""] = [make_item("tomato", 4099)]
     [item] = get_batch_prices(None, ["tomato"]).items
     assert item.national_price is None and item.region_vs_national_pct is None
+
+
+# ── 그룹 내 쿠팡 링크 공유 ────────────────────────────────────────
+
+from app.services.price_service import _share_group_coupang_urls  # noqa: E402
+
+
+def group_item(code: str, group: str | None, url: str | None) -> PriceItem:
+    return PriceItem(
+        item_id=abs(hash(code)) % 10000, code=code, name=code, category="채소", unit="1포기",
+        price=1000.0, recorded_date=TODAY, change_7d=None, change_30d=None, change_avg=None,
+        group_code=group, coupang_url=url,
+    )
+
+
+def test_group_sibling_url_is_shared() -> None:
+    """계절 품종을 추가할 때마다 파트너스 링크를 새로 만들지 않으면 추적이 끊긴다."""
+    items = [
+        group_item("cabbage_fall", "cabbage", None),
+        group_item("cabbage", "cabbage", "https://link.coupang.com/a/abc"),
+    ]
+    _share_group_coupang_urls(items)
+    assert items[0].coupang_url == "https://link.coupang.com/a/abc"
+
+
+def test_existing_url_is_not_overwritten() -> None:
+    items = [
+        group_item("cabbage_fall", "cabbage", "https://link.coupang.com/a/own"),
+        group_item("cabbage", "cabbage", "https://link.coupang.com/a/abc"),
+    ]
+    _share_group_coupang_urls(items)
+    assert items[0].coupang_url == "https://link.coupang.com/a/own"
+
+
+def test_ungrouped_item_is_untouched() -> None:
+    items = [group_item("tomato", None, None), group_item("cabbage", "cabbage", "https://link.coupang.com/a/abc")]
+    _share_group_coupang_urls(items)
+    assert items[0].coupang_url is None
+
+
+def test_group_without_any_url_stays_empty() -> None:
+    items = [group_item("a", "g", None), group_item("b", "g", None)]
+    _share_group_coupang_urls(items)
+    assert all(i.coupang_url is None for i in items)

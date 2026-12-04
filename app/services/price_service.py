@@ -50,6 +50,26 @@ def _nearest_before(by_date: dict[date, float], target: date, days_back: int, wi
     return None
 
 
+def _share_group_coupang_urls(items: list[PriceItem]) -> None:
+    """같은 그룹 안에서 쿠팡 파트너스 링크를 공유한다.
+
+    계절 품종을 추가할 때마다(배추(가을)·무(가을)) 파트너스 링크를 새로 만들지
+    않으면 검색 URL 폴백이 나가 추적·수수료가 사라진다 — 홈 히어로에서 이미 한 번
+    겪은 누수다(커밋 2ed6702). 쿠팡에서 파는 건 '배추'지 '월동배추'가 아니므로
+    그룹 형제의 링크를 그대로 쓰는 게 맞다.
+    """
+    by_group: dict[str, str] = {}
+    for item in items:
+        if item.group_code and item.coupang_url and item.group_code not in by_group:
+            by_group[item.group_code] = item.coupang_url
+    for idx, item in enumerate(items):
+        if item.coupang_url or not item.group_code:
+            continue
+        shared = by_group.get(item.group_code)
+        if shared:
+            items[idx] = item.model_copy(update={"coupang_url": shared})
+
+
 def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
     """
     품목별 가장 최근 가격을 반환한다.
@@ -125,6 +145,8 @@ def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
             avg_year_price=float(item.avg_year_price) if item.avg_year_price else None,
         ))
 
+    _share_group_coupang_urls(items)
+
     # 전국 평균이 공표되지 않는 품목은 조사 지역 평균으로 대체 (김·조기 등)
     if region_code == "":
         items = apply_regional_average_fallback(db, items, today)
@@ -137,6 +159,17 @@ def get_item_history(db: Session, item_code: str, days: int = 30, region_code: s
     item = db.execute(select(Item).where(Item.code == item_code)).scalar_one_or_none()
     if item is None:
         return None
+
+    coupang_url = item.coupang_url
+    if not coupang_url and item.group_code:
+        coupang_url = db.execute(
+            select(Item.coupang_url)
+            .where(Item.group_code == item.group_code)
+            .where(Item.coupang_url.isnot(None))
+            .where(Item.coupang_url != "")
+            .order_by(Item.sort_order)
+            .limit(1)
+        ).scalar_one_or_none()
 
     def _fetch_points(since: date) -> list[PriceHistoryPoint]:
         rows = db.execute(
@@ -200,7 +233,7 @@ def get_item_history(db: Session, item_code: str, days: int = 30, region_code: s
         change_30d=change_30d,
         change_avg=change_avg,
         points=points,
-        coupang_url=item.coupang_url,
+        coupang_url=coupang_url,
         last_date=last_date,
         freshness=get_freshness(last_date),
         days_since=days_since(last_date),
