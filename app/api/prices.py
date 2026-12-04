@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas.price import PriceHistoryResponse, PricesTodayResponse
+from app.schemas.price import BatchPricesResponse, PriceHistoryResponse, PricesTodayResponse
+from app.services.basket_service import MAX_BATCH_CODES, get_batch_prices
 from app.services.price_service import get_item_history, get_today_prices
 from app.services.regions import normalize_region
 
@@ -12,6 +13,21 @@ router = APIRouter(prefix="/api/prices", tags=["prices"])
 @router.get("/today", response_model=PricesTodayResponse)
 def today_prices(region: str = "", db: Session = Depends(get_db)):
     return get_today_prices(db, region_code=normalize_region(region))
+
+
+# /{item_code}/history 보다 먼저 선언해야 "batch"가 품목 코드로 잡히지 않는다
+@router.get("/batch", response_model=BatchPricesResponse)
+def batch_prices(codes: str = "", region: str = "", db: Session = Depends(get_db)):
+    """관심 품목 여러 개를 한 번에 조회. codes는 쉼표로 구분, 최대 30개.
+
+    모르는 code는 404가 아니라 unknown_codes로 돌려준다 — 장바구니에 단종된
+    품목이 하나 섞였다고 화면 전체가 실패하면 안 된다.
+    """
+    return get_batch_prices(
+        db,
+        codes=codes.split(",")[: MAX_BATCH_CODES * 2],  # 쉼표 폭탄 방지
+        region_code=normalize_region(region),
+    )
 
 
 @router.get("/{item_code}/history", response_model=PriceHistoryResponse)

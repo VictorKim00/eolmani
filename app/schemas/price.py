@@ -64,3 +64,33 @@ class PriceHistoryResponse(BaseModel):
     days_since: int | None = None
     price_source: str = "national"      # national | regional_avg
     source_region_count: int | None = None
+
+
+class BatchPriceItem(BaseModel):
+    """장바구니(관심 품목) 한 줄에 필요한 최소 정보."""
+
+    code: str
+    name: str
+    unit: str
+    price: float
+    signal: str | None            # green | yellow | red | None(판단 보류)
+    freshness: str
+    last_date: date
+    days_since: int | None
+    # 기준은 공공데이터포털 yy1_bfr_prc = 작년 같은 날. "평년"이 아니다.
+    vs_last_year_pct: float | None
+    change_7d_pct: float | None
+    # 지역을 골랐을 때만 채운다 (전국 평균과 비교해 "우리 동네가 싼지" 판단용)
+    national_price: float | None = None
+    region_vs_national_pct: float | None = None
+    # 전국 평균이 공표되지 않아 조사 지역 평균으로 대체한 경우 구분
+    price_source: str = "national"
+    source_region_count: int | None = None
+
+
+class BatchPricesResponse(BaseModel):
+    region_code: str = ""
+    count: int
+    items: list[BatchPriceItem]
+    # 요청했지만 품목을 찾지 못한 code (오탈자·단종 품목을 프런트가 정리할 수 있게)
+    unknown_codes: list[str] = []
