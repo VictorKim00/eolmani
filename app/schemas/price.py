@@ -21,6 +21,9 @@ class PriceItem(BaseModel):
     # 쿠팡 파트너스 추적 URL. 홈 카드에서 이 필드를 참조하는데 스키마에 없어서
     # Jinja가 Undefined(=falsy)로 평가 → 항상 검색 URL 폴백으로 새던 버그가 있었다.
     coupang_url: str | None = None
+    # 가격 신선도. recorded_date 기준으로 계산 — stale이면 신호를 내지 않는다.
+    freshness: str = "fresh"
+    days_since: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -49,3 +52,6 @@ class PriceHistoryResponse(BaseModel):
     change_avg: float | None
     points: list[PriceHistoryPoint]
     coupang_url: str | None = None
+    last_date: date | None = None   # 해당 지역 마지막 조사일
+    freshness: str = "fresh"
+    days_since: int | None = None

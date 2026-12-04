@@ -15,7 +15,8 @@ from app.database import get_db
 from app.models.item import Item as ItemModel
 from app.scheduler.price_collector import collect_prices, start_scheduler, stop_scheduler
 from app.services.events_service import get_active_event, get_event
-from app.services.freshness import today_kst
+from app.services.freshness import FRESHNESS_LABEL, today_kst
+from app.services.home_picks import fresh_ratio, pick_deals, pick_hero, signal_counts
 from app.services.price_service import get_event_summary, get_item_history, get_regional_snapshot, get_today_prices
 from app.services.price_stats_service import enrich_season_picks, get_month_vs_annual
 from app.services.regions import REGION_COORDS, REGION_GROUPS, REGION_LABEL, REGION_WEATHER_LABEL, REGIONS, normalize_region
@@ -24,7 +25,8 @@ from app.services.signal_service import SIGNAL_EMOJI, SIGNAL_LABEL, compute_sign
 from app.services.weather_client import WEEKDAY_KO, fetch_forecast
 from app.services.weather_impact_service import get_impacts, get_week_summary
 
-_SIG_ORDER: dict[str, int] = {"green": 0, "yellow": 1, "red": 2}
+# None = freshness stale로 판단 보류 → 카테고리 안에서 맨 뒤로 보낸다
+_SIG_ORDER: dict[str | None, int] = {"green": 0, "yellow": 1, "red": 2, None: 3}
 
 CATEGORY_EMOJI: dict[str, str] = {
     "곡물": "🌾",
@@ -173,13 +175,13 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
 
     # 신호등 계산 (정렬에 먼저 사용)
     signals = {
-        i.code: compute_signal(i.change_avg, i.change_30d, i.change_7d)
+        i.code: compute_signal(i.change_avg, i.change_30d, i.change_7d, i.freshness)
         for i in data.items
     }
 
     # 카테고리별 그룹핑 — 카테고리 내부는 🟢→🟡→🔴 신호 우선 정렬
     raw_categories: dict[str, list] = defaultdict(list)
-    for item in sorted(data.items, key=lambda i: _SIG_ORDER.get(signals.get(i.code, "yellow"), 1)):
+    for item in sorted(data.items, key=lambda i: _SIG_ORDER.get(signals.get(i.code), 1)):
         raw_categories[item.category].append(item)
 
     category_cards: dict[str, list] = {
@@ -193,15 +195,13 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
         for cards in category_cards.values()
         for c in cards
     ]
-    deals = sorted(
-        [i for i in all_for_deals if i.change_7d is not None and i.change_7d < 0],
-        key=lambda i: i.change_7d,
-    )[:5]
+    deals = pick_deals(all_for_deals)
 
-    # 신호등 분포 (요약 배너용)
-    green_count = sum(1 for s in signals.values() if s == "green")
-    red_count = sum(1 for s in signals.values() if s == "red")
-    yellow_count = len(signals) - green_count - red_count
+    # 신호등 분포 (요약 배너용) — stale 품목은 세지 않고 excluded로 분리
+    counts = signal_counts(data.items, signals)
+    green_count = counts["green"]
+    yellow_count = counts["yellow"]
+    red_count = counts["red"]
     top_deal = deals[0] if deals else None
 
     # 이번 주 일~토 구조 — 과거 날짜도 실제 날씨 데이터 포함
@@ -253,14 +253,16 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
     category_counts = {cat: len(cards) for cat, cards in category_cards.items()}
 
     # 히어로 카드: 🟢 품목 중 평년 대비 가장 저렴한 순 최대 3개
-    hero_items = sorted(
-        [i for i in data.items if signals.get(i.code) == "green" and i.price > 0 and i.change_avg is not None],
-        key=lambda i: i.change_avg,
-    )[:3]
+    hero_items = pick_hero(data.items, signals)
 
-    # 데이터 기준일 라벨
-    last_data_date = max((i.recorded_date for i in data.items), default=None)
-    if last_data_date is None or last_data_date == today_date:
+    # 데이터 기준일 라벨 — 대부분 fresh일 때만 단일 기준일을 내세운다.
+    # 품목별 조사일이 갈리는 상황에서 전역 "오늘 기준"은 오해를 부른다.
+    judgeable_for_label = [i for i in data.items if i.freshness != "stale"]
+    last_data_date = max((i.recorded_date for i in judgeable_for_label), default=None)
+    ratio = fresh_ratio(data.items)
+    if ratio < 0.8:
+        data_date_label = "일부 품목 조사 지연"
+    elif last_data_date is None or last_data_date == today_date:
         data_date_label = "오늘"
     elif last_data_date == today_date - timedelta(days=1):
         data_date_label = "어제"
@@ -285,6 +287,10 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
             "green_count": green_count,
             "yellow_count": yellow_count,
             "red_count": red_count,
+            "judgeable_count": counts["judgeable"],
+            "excluded_count": counts["excluded"],
+            "fresh_ratio": ratio,
+            "freshness_label": FRESHNESS_LABEL,
             "top_deal": top_deal,
             "season": season,
             "week_days": week_days,
@@ -313,13 +319,13 @@ async def item_detail(item_code: str, request: Request, region: str = "", db: Se
     if history is None:
         raise HTTPException(status_code=404, detail="품목을 찾을 수 없습니다")
 
-    signal = compute_signal(history.change_avg, history.change_30d, history.change_7d)
+    signal = compute_signal(history.change_avg, history.change_30d, history.change_7d, history.freshness)
 
     today_date = today_kst()
     chart_labels = [str(p.date) for p in history.points]
     chart_prices = [p.price for p in history.points]
     month_stats = get_month_vs_annual(db, item_code, today_date.month)
-    action = get_action(signal, history.change_7d, history.change_30d, month_stats)
+    action = get_action(signal, history.change_7d, history.change_30d, month_stats, history.freshness)
     regional_snapshot = get_regional_snapshot(db, item_code)
 
     # 같은 그룹의 형제 품목 조회 (탭 전환용)
@@ -356,6 +362,7 @@ async def item_detail(item_code: str, request: Request, region: str = "", db: Se
             "signal": signal,
             "signal_emoji": SIGNAL_EMOJI,
             "signal_label": SIGNAL_LABEL,
+            "freshness_label": FRESHNESS_LABEL,
             "unit_divisor": UNIT_DIVISOR,
             "chart_labels": chart_labels,
             "chart_prices": chart_prices,

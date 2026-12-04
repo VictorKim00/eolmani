@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.item import Item
 from app.models.price_history import PriceHistory
 from app.schemas.price import PriceHistoryPoint, PriceHistoryResponse, PriceItem, PricesTodayResponse
-from app.services.freshness import today_kst
+from app.services.freshness import days_since, get_freshness, today_kst
 from app.services.regions import REGION_LABEL
 
 
@@ -110,6 +110,8 @@ def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
             sort_order=item.sort_order,
             vs_nation=vs_nation,
             coupang_url=item.coupang_url,
+            freshness=get_freshness(recorded_date, today),
+            days_since=days_since(recorded_date, today),
         ))
 
     display_date = max((i.recorded_date for i in items), default=today)
@@ -167,6 +169,9 @@ def get_item_history(db: Session, item_code: str, days: int = 30, region_code: s
         change_avg=change_avg,
         points=points,
         coupang_url=item.coupang_url,
+        last_date=latest_row.recorded_date if latest_row else None,
+        freshness=get_freshness(latest_row.recorded_date if latest_row else None),
+        days_since=days_since(latest_row.recorded_date if latest_row else None),
     )
 
 

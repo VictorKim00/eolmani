@@ -2,15 +2,29 @@
 신호등 판단 서비스.
 가중치: 평년 50% + 1개월 30% + 1주일 20%
 평년 데이터 없을 때는 [0.30, 0.20] → total_weight=0.50 정규화 → 실효 60%/40%.
+
+freshness가 'stale'(마지막 조사 31일 초과)인 품목은 신호를 내지 않는다(None).
+오래된 가격으로 "지금 살 때"라고 말하면 서비스 신뢰가 깨지기 때문.
 """
 
+from app.services.freshness import is_judgeable
 
-def compute_signal(change_avg: float | None, change_30d: float | None, change_7d: float | None) -> str:
+
+def compute_signal(
+    change_avg: float | None,
+    change_30d: float | None,
+    change_7d: float | None,
+    freshness: str = "fresh",
+) -> str | None:
     """
     종합 점수 ≤ -5% → 'green' (살 때)
               -5%~+5% → 'yellow' (보통)
               ≥ +5% → 'red' (비쌈)
+    freshness='stale' → None (구매 타이밍 판단 안 함)
     """
+    if not is_judgeable(freshness):
+        return None
+
     scores: list[float] = []
     weights: list[float] = []
 
@@ -37,21 +51,31 @@ def compute_signal(change_avg: float | None, change_30d: float | None, change_7d
     return "yellow"
 
 
-SIGNAL_LABEL = {"green": "살 때", "yellow": "보통", "red": "비쌈"}
-SIGNAL_EMOJI = {"green": "🟢", "yellow": "🟡", "red": "🔴"}
+# None 키 = freshness stale로 판단을 보류한 품목. 템플릿이 signal_label[sig] 로
+# 바로 조회하므로 키를 비워두면 렌더가 깨진다.
+SIGNAL_LABEL = {"green": "살 때", "yellow": "보통", "red": "비쌈", None: "판단 보류"}
+SIGNAL_EMOJI = {"green": "🟢", "yellow": "🟡", "red": "🔴", None: "⚪"}
 
 
 def get_action(
-    signal: str,
+    signal: str | None,
     change_7d: float | None,
     change_30d: float | None,
     month_stats: dict | None,
+    freshness: str = "fresh",
 ) -> dict:
     """
     신호등 + 변동률 + 월별 통계를 종합해 구매 행동 추천 반환.
     반환: {type, title, reasons}
-      type: "buy_now" | "buy_soon" | "neutral" | "wait"
+      type: "buy_now" | "buy_soon" | "neutral" | "wait" | "unknown"(판단 보류)
     """
+    if signal is None or not is_judgeable(freshness):
+        return {
+            "type": "unknown",
+            "title": "최신 가격 정보가 없어 구매 타이밍을 판단하지 않습니다",
+            "reasons": ["마지막 가격 조사가 30일 넘게 지났습니다"],
+        }
+
     reasons: list[str] = []
 
     if month_stats:

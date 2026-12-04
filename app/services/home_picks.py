@@ -1,0 +1,65 @@
+"""
+홈 화면 집계·선정 로직.
+
+main.py의 index() 안에 인라인으로 흩어져 있던 선정 규칙을 모은 모듈.
+목적은 두 가지:
+  1) "stale 품목은 추천·집계에서 제외" 규칙이 한 곳에만 있게 한다
+     (전에는 히어로·특가·요약 카운트가 각각 따로 필터링해서 빠뜨리기 쉬웠다)
+  2) DB 없이 테스트할 수 있게 한다
+"""
+
+from app.schemas.price import PriceItem
+from app.services.freshness import is_judgeable
+
+Signals = dict[str, str | None]
+
+
+def judgeable_items(items: list[PriceItem]) -> list[PriceItem]:
+    """구매 타이밍을 판단할 수 있는(= stale 아닌) 품목만."""
+    return [i for i in items if is_judgeable(i.freshness)]
+
+
+def signal_counts(items: list[PriceItem], signals: Signals) -> dict:
+    """
+    요약 배너용 신호 분포. stale 품목은 세지 않고 excluded로 따로 알려준다.
+    반환: {green, yellow, red, judgeable, excluded}
+    """
+    judgeable = judgeable_items(items)
+    green = sum(1 for i in judgeable if signals.get(i.code) == "green")
+    red = sum(1 for i in judgeable if signals.get(i.code) == "red")
+    return {
+        "green": green,
+        "red": red,
+        "yellow": len(judgeable) - green - red,
+        "judgeable": len(judgeable),
+        "excluded": len(items) - len(judgeable),
+    }
+
+
+def pick_hero(items: list[PriceItem], signals: Signals, limit: int = 3) -> list[PriceItem]:
+    """🟢 '지금 사기 좋아요' — 평년 대비 가장 저렴한 순. stale 제외."""
+    candidates = [
+        i for i in judgeable_items(items)
+        if signals.get(i.code) == "green" and i.price > 0 and i.change_avg is not None
+    ]
+    return sorted(candidates, key=lambda i: i.change_avg)[:limit]
+
+
+def pick_deals(items: list[PriceItem], limit: int = 5) -> list[PriceItem]:
+    """📉 '이번 주 많이 싸진 품목' — 7일 대비 하락폭이 큰 순. stale 제외.
+
+    stale 품목의 change_7d는 '마지막 조사일 기준 7일 전' 대비라서 오늘과 무관하다.
+    (예: 46일 전 데이터인 오징어가 ▼10.8%로 특가 1위를 차지하던 문제)
+    """
+    candidates = [
+        i for i in judgeable_items(items)
+        if i.change_7d is not None and i.change_7d < 0
+    ]
+    return sorted(candidates, key=lambda i: i.change_7d)[:limit]
+
+
+def fresh_ratio(items: list[PriceItem]) -> float:
+    """전체 품목 중 fresh 비율. 헤더의 '기준일' 라벨을 띄울지 판단하는 데 쓴다."""
+    if not items:
+        return 0.0
+    return sum(1 for i in items if i.freshness == "fresh") / len(items)
