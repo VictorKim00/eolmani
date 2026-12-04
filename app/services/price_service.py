@@ -109,6 +109,7 @@ def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
             variant_label=item.variant_label,
             sort_order=item.sort_order,
             vs_nation=vs_nation,
+            coupang_url=item.coupang_url,
         ))
 
     display_date = max((i.recorded_date for i in items), default=today)

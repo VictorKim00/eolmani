@@ -18,6 +18,9 @@ class PriceItem(BaseModel):
     variant_label: str | None = None
     sort_order: int = 0
     vs_nation: float | None = None  # 전국 평균 대비 % (지역 선택 시)
+    # 쿠팡 파트너스 추적 URL. 홈 카드에서 이 필드를 참조하는데 스키마에 없어서
+    # Jinja가 Undefined(=falsy)로 평가 → 항상 검색 URL 폴백으로 새던 버그가 있었다.
+    coupang_url: str | None = None
 
     model_config = {"from_attributes": True}
 
