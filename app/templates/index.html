@@ -142,7 +142,7 @@
 <div class="bg-emerald-50 border border-emerald-100 rounded-2xl px-5 py-4 mb-5">
   <div class="flex items-baseline gap-2 mb-3">
     <h2 class="text-sm font-bold text-emerald-800">🟢 지금 사기 좋아요</h2>
-    <span class="text-xs text-emerald-500">평년보다 저렴한 품목</span>
+    <span class="text-xs text-emerald-500">작년 이맘때보다 저렴한 품목</span>
   </div>
   <div class="space-y-2">
     {% for item in hero_items %}
@@ -155,7 +155,7 @@
         </div>
         {# 왜 '살 때'인지 근거를 같이 보여준다 #}
         <p class="text-[11px] text-gray-400 mt-0.5 truncate">
-          {% if item.avg_year_price %}평년 {{ "{:,.0f}".format(item.avg_year_price) }}원 → 지금 {{ "{:,.0f}".format(item.price) }}원{% endif %}
+          {% if item.avg_year_price %}작년 이맘때 {{ "{:,.0f}".format(item.avg_year_price) }}원 → 지금 {{ "{:,.0f}".format(item.price) }}원{% endif %}
           {% if item.change_7d is not none %} · 최근 7일 {{ "%+.1f"|format(item.change_7d) }}%{% endif %}
         </p>
       </div>
@@ -164,7 +164,7 @@
         <button type="button"
           class="eolmani-share-btn text-xs px-2 py-1.5 rounded-lg border border-gray-200 hover:border-emerald-400 transition-colors"
           data-share-title="{{ item.name }} 오늘 가격 — 얼마니"
-          data-share-text="{{ item.name }} {{ '{:,.0f}'.format(item.price) }}원 · 평년보다 {{ '%.1f'|format(item.change_avg|abs) }}% 저렴 — 얼마니에서 확인"
+          data-share-text="{{ item.name }} {{ '{:,.0f}'.format(item.price) }}원 · 작년 이맘때보다 {{ '%.1f'|format(item.change_avg|abs) }}% 저렴 — 얼마니에서 확인"
           data-share-url="https://www.eolmani.com/items/{{ item.code }}"
           aria-label="{{ item.name }} 공유하기">
           📤

@@ -1,7 +1,11 @@
 """
 신호등 판단 서비스.
-가중치: 평년 50% + 1개월 30% + 1주일 20%
-평년 데이터 없을 때는 [0.30, 0.20] → total_weight=0.50 정규화 → 실효 60%/40%.
+가중치: 작년 같은 날 50% + 1개월 30% + 1주일 20%
+작년 데이터 없을 때는 [0.30, 0.20] → total_weight=0.50 정규화 → 실효 60%/40%.
+
+⚠ change_avg의 기준은 "평년"(여러 해 평균)이 아니라 공공데이터포털
+yy1_bfr_prc = **작년 같은 날 가격 1개**다. 이 API에는 평년 필드가 없다.
+UI 표기도 "작년 이맘때"로 통일돼 있으니 되돌리지 말 것.
 
 freshness가 'stale'(마지막 조사 31일 초과)인 품목은 신호를 내지 않는다(None).
 오래된 가격으로 "지금 살 때"라고 말하면 서비스 신뢰가 깨지기 때문.
@@ -81,13 +85,13 @@ def get_action(
     if month_stats:
         pct = month_stats["pct_diff"]
         if pct <= -8:
-            reasons.append(f"이번 달은 연평균 대비 {pct:+.0f}% — 역사적으로 저렴한 시기")
+            reasons.append(f"이번 달은 조사 기간 평균보다 {pct:+.0f}% — 저렴한 시기")
         elif pct <= -3:
-            reasons.append(f"이번 달은 연평균 대비 {pct:+.0f}% — 평년보다 저렴한 편")
+            reasons.append(f"이번 달은 조사 기간 평균보다 {pct:+.0f}% — 저렴한 편")
         elif pct >= 8:
-            reasons.append(f"이번 달은 연평균 대비 {pct:+.0f}% — 역사적으로 비싼 시기")
+            reasons.append(f"이번 달은 조사 기간 평균보다 {pct:+.0f}% — 비싼 시기")
         elif pct >= 3:
-            reasons.append(f"이번 달은 연평균 대비 {pct:+.0f}% — 평년보다 비싼 편")
+            reasons.append(f"이번 달은 조사 기간 평균보다 {pct:+.0f}% — 비싼 편")
 
     if change_7d is not None:
         if change_7d <= -5:
@@ -115,5 +119,5 @@ def get_action(
 
     # yellow
     if not reasons:
-        reasons.append("평년 수준의 가격대")
-    return {"type": "neutral", "title": "평년 수준 — 시급하지 않으면 관망 가능", "reasons": reasons}
+        reasons.append("작년 이맘때와 비슷한 가격대")
+    return {"type": "neutral", "title": "작년과 비슷한 수준 — 시급하지 않으면 관망 가능", "reasons": reasons}

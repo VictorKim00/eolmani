@@ -37,7 +37,7 @@ def signal_counts(items: list[PriceItem], signals: Signals) -> dict:
 
 
 def pick_hero(items: list[PriceItem], signals: Signals, limit: int = 3) -> list[PriceItem]:
-    """🟢 '지금 사기 좋아요' — 평년 대비 가장 저렴한 순. stale 제외."""
+    """🟢 '지금 사기 좋아요' — 작년 같은 날 대비 가장 저렴한 순. stale 제외."""
     candidates = [
         i for i in judgeable_items(items)
         if signals.get(i.code) == "green" and i.price > 0 and i.change_avg is not None

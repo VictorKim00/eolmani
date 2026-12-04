@@ -19,7 +19,8 @@ class Item(Base):
     kamis_kind_code: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     kamis_rank: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
-    # KAMIS dpr7 — 평년 가격 (매일 수집 시 갱신)
+    # 공공데이터포털 yy1_bfr_prc — 작년 같은 날 가격 (매일 수집 시 갱신).
+    # 이름은 "avg"지만 평균이 아니라 단일 시점 값이다 (평년 필드는 API에 없음).
     avg_year_price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
 
     # 동일 품목 내 변형(부위·품종·용량) 그룹핑

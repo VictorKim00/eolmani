@@ -13,7 +13,7 @@ class PriceItem(BaseModel):
     recorded_date: date
     change_7d: float | None    # 7일 변동률 (%)
     change_30d: float | None   # 30일 변동률 (%)
-    change_avg: float | None   # 평년 대비 변동률 (%)
+    change_avg: float | None   # 작년 같은 날(yy1_bfr_prc) 대비 변동률 (%)
     group_code: str | None = None
     variant_label: str | None = None
     sort_order: int = 0
@@ -24,7 +24,7 @@ class PriceItem(BaseModel):
     # 가격 신선도. recorded_date 기준으로 계산 — stale이면 신호를 내지 않는다.
     freshness: str = "fresh"
     days_since: int | None = None
-    # 신호 근거 표시용 — change_avg(%)만으로는 "평년 6,500원"을 보여줄 수 없다
+    # 신호 근거 표시용 — change_avg(%)만으로는 "작년 이맘때 6,500원"을 보여줄 수 없다
     avg_year_price: float | None = None
 
     model_config = {"from_attributes": True}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}{{ history.item_name }} 가격 얼마니? — 오늘 {{ history.item_name }} 시세{% endblock %}
-{% block meta_description %}오늘 {{ history.item_name }} 가격은 {{ "{:,.0f}".format(history.current_price) }}원 ({{ history.unit }}). 평년 대비 {% if history.change_avg is not none %}{{ "%+.1f"|format(history.change_avg) }}%{% else %}데이터 수집 중{% endif %}. 공공데이터포털 기반 식료품 가격 추적 서비스 얼마니.{% endblock %}
+{% block meta_description %}오늘 {{ history.item_name }} 가격은 {{ "{:,.0f}".format(history.current_price) }}원 ({{ history.unit }}). 작년 같은 날 대비 {% if history.change_avg is not none %}{{ "%+.1f"|format(history.change_avg) }}%{% else %}데이터 수집 중{% endif %}. 공공데이터포털 기반 식료품 가격 추적 서비스 얼마니.{% endblock %}
 {% block canonical_path %}/items/{{ history.item_code }}{% endblock %}
 {% block og_title %}{{ history.item_name }} 오늘 가격 — 얼마니{% endblock %}
 {% block og_description %}오늘 {{ history.item_name }} {{ "{:,.0f}".format(history.current_price) }}원 ({{ history.unit }}). 지금 살 때인지 신호등으로 확인하세요.{% endblock %}
@@ -17,7 +17,7 @@
 {% endblock %}
 
 {% block json_ld %}
-{% set faq_answer %}오늘 {{ history.item_name }} 평균 가격은 {{ "{:,.0f}".format(history.current_price) }}원({{ history.unit }})입니다.{% if history.change_avg is not none %} 평년 대비 {{ "%+.1f"|format(history.change_avg) }}% 수준입니다.{% endif %}{% if history.change_7d is not none %} 일주일 전보다 {{ "%+.1f"|format(history.change_7d) }}% 변동했습니다.{% endif %} 가격은 공공데이터포털 도소매 조사 평균이며 마트별 실제 가격과 다를 수 있습니다.{% endset %}
+{% set faq_answer %}오늘 {{ history.item_name }} 평균 가격은 {{ "{:,.0f}".format(history.current_price) }}원({{ history.unit }})입니다.{% if history.change_avg is not none %} 작년 같은 날과 비교하면 {{ "%+.1f"|format(history.change_avg) }}% 수준입니다.{% endif %}{% if history.change_7d is not none %} 일주일 전보다 {{ "%+.1f"|format(history.change_7d) }}% 변동했습니다.{% endif %} 가격은 공공데이터포털 도소매 조사 평균이며 마트별 실제 가격과 다를 수 있습니다.{% endset %}
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -121,7 +121,7 @@
     <p>
       현재 <strong class="text-gray-700">{{ "{:,.0f}".format(history.current_price) }}원</strong>
       {% if history.avg_year_price %}
-      · 평년 {{ "{:,.0f}".format(history.avg_year_price) }}원
+      · 작년 이맘때 {{ "{:,.0f}".format(history.avg_year_price) }}원
       {% if history.change_avg is not none %}
       (<span class="font-semibold {% if history.change_avg < 0 %}text-blue-500{% elif history.change_avg > 0 %}text-red-500{% endif %}">{{ "%+.1f"|format(history.change_avg) }}%</span>)
       {% endif %}
@@ -142,7 +142,7 @@
   {% if history.avg_year_price %}
   {% set diff = history.current_price - history.avg_year_price %}
   <div class="mt-3 pt-3 border-t border-gray-50 flex flex-wrap items-center gap-3 text-xs text-gray-500">
-    <span>평년 {{ "{:,.0f}".format(history.avg_year_price) }}원</span>
+    <span>작년 이맘때 {{ "{:,.0f}".format(history.avg_year_price) }}원</span>
     {% if diff > 0 %}
     <span class="text-red-500 font-medium">▲ {{ "{:,.0f}".format(diff) }}원 비쌈</span>
     {% elif diff < 0 %}
@@ -154,7 +154,7 @@
     <span class="text-blue-500 font-medium">▼ {{ "{:,.0f}".format(diff|abs) }}원 저렴</span>
     {% endif %}
     {% else %}
-    <span>평년과 동일</span>
+    <span>작년과 동일</span>
     {% endif %}
   </div>
   {% endif %}
@@ -252,14 +252,17 @@
 <!-- 이번 달 통계 -->
 {% if month_stats %}
 <div class="bg-white rounded-xl border border-gray-100 shadow-sm px-5 py-4 mb-4">
-  <h2 class="text-sm font-semibold text-gray-500 mb-3">{{ current_month }}월 역사 통계</h2>
+  <h2 class="text-sm font-semibold text-gray-500 mb-1">{{ current_month }}월 가격 비교</h2>
+  <p class="text-xs text-gray-400 mb-3">
+    얼마니가 모은 기간({{ month_stats.span_from }} ~ {{ month_stats.span_to }}) 평균과 비교한 값이에요
+  </p>
   <div class="grid grid-cols-3 gap-3 text-center">
     <div>
       <p class="text-xs text-gray-400 mb-1">{{ current_month }}월 평균</p>
       <p class="text-sm font-bold text-gray-800">{{ "{:,.0f}".format(month_stats.month_avg) }}원</p>
     </div>
     <div class="border-x border-gray-100">
-      <p class="text-xs text-gray-400 mb-1">연평균</p>
+      <p class="text-xs text-gray-400 mb-1">조사 기간 평균</p>
       <p class="text-sm font-bold text-gray-800">{{ "{:,.0f}".format(month_stats.annual_avg) }}원</p>
     </div>
     <div>
@@ -399,7 +402,7 @@
       tension: 0.1,
     }];
     if (avgYear) ds.push({
-      label: '평년',
+      label: '작년 이맘때',
       data: Array(prices.length).fill(avgYear),
       borderColor: '#d1d5db',
       borderWidth: 1.5,
