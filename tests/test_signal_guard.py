@@ -122,3 +122,25 @@ def test_fresh_ratio() -> None:
     items = [make_item("a", days_old=1), make_item("b", days_old=1), make_item("c", days_old=40)]
     assert fresh_ratio(items) == pytest.approx(2 / 3)
     assert fresh_ratio([]) == 0.0
+
+
+# ── 조사 지연 품목이 "이번 주" 섹션에 섞이지 않는지 ──────────────
+
+def test_deals_exclude_delayed_items() -> None:
+    """'이번 주 많이 싸진 품목'인데 29일 전 조사 품목이 끼면 섹션 이름과 맞지 않는다.
+
+    change_7d는 그 품목의 마지막 조사일 기준이라, 감귤(11/05 조사)의 -5.5%는
+    10/29→11/05 변화다. 12/01 조사 품목의 -5.1%와 같은 줄에 세울 수 없다.
+    """
+    delayed = make_item("mandarin", days_old=29, change_7d=-5.48)
+    fresh_a = make_item("cabbage_head", days_old=3, change_7d=-6.66)
+    fresh_b = make_item("apple", days_old=3, change_7d=-5.09)
+    deals = pick_deals([delayed, fresh_a, fresh_b])
+    assert [i.code for i in deals] == ["cabbage_head", "apple"]
+
+
+def test_deals_keep_recent_items() -> None:
+    """4~14일 전 조사는 주간 변화로 읽어도 무리가 없어 남긴다."""
+    recent = make_item("pork", days_old=7, change_7d=-9.0)
+    fresh = make_item("tomato", days_old=1, change_7d=-3.0)
+    assert [i.code for i in pick_deals([recent, fresh])] == ["pork", "tomato"]

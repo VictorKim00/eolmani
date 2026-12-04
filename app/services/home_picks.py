@@ -45,15 +45,21 @@ def pick_hero(items: list[PriceItem], signals: Signals, limit: int = 3) -> list[
     return sorted(candidates, key=lambda i: i.change_avg)[:limit]
 
 
-def pick_deals(items: list[PriceItem], limit: int = 5) -> list[PriceItem]:
-    """📉 '이번 주 많이 싸진 품목' — 7일 대비 하락폭이 큰 순. stale 제외.
+# 이번 주 변화를 말하려면 조사 자체가 최근이어야 한다
+_DEALS_FRESHNESS = ("fresh", "recent")
 
-    stale 품목의 change_7d는 '마지막 조사일 기준 7일 전' 대비라서 오늘과 무관하다.
-    (예: 46일 전 데이터인 오징어가 ▼10.8%로 특가 1위를 차지하던 문제)
+
+def pick_deals(items: list[PriceItem], limit: int = 5) -> list[PriceItem]:
+    """📉 '이번 주 많이 싸진 품목' — 7일 대비 하락폭이 큰 순.
+
+    change_7d는 '그 품목의 마지막 조사일 기준 7일 전' 대비라서, 조사가 오래
+    밀린 품목에서는 오늘 이야기가 아니다. 46일 전 데이터인 오징어가 ▼10.8%로
+    특가 1위였던 게 그 예다. 15일 넘게 밀린 품목(delayed·stale)은 '이번 주'라는
+    섹션 이름과 맞지 않으므로 제외한다.
     """
     candidates = [
-        i for i in judgeable_items(items)
-        if i.change_7d is not None and i.change_7d < 0
+        i for i in items
+        if i.freshness in _DEALS_FRESHNESS and i.change_7d is not None and i.change_7d < 0
     ]
     return sorted(candidates, key=lambda i: i.change_7d)[:limit]
 

@@ -4,6 +4,8 @@ item_code가 있는 품목은 실제 KAMIS 가격 데이터와 연결됨.
 item_code가 None인 품목은 우리가 추적하지 않는 품목 (시즌 팁 제공).
 """
 
+import copy
+
 from app.services.freshness import today_kst
 
 
@@ -72,8 +74,15 @@ SEASON_CALENDAR: dict[int, list[dict]] = {
 
 
 def get_this_month_season() -> dict:
+    """이번 달 추천 품목. picks는 항상 복사본을 준다.
+
+    호출자(main.index)가 picks의 각 dict에 signal·price·unit을 덧써서 쓰기
+    때문에, 원본을 그대로 주면 모듈 상수가 요청 간에 오염된다. 실제로 제주를
+    먼저 연 뒤 의정부(갈치 데이터 없음)를 열면 제주의 갈치 가격 15,000원이
+    그대로 보였다.
+    """
     month = today_kst().month
     return {
         "month": month,
-        "picks": SEASON_CALENDAR.get(month, []),
+        "picks": copy.deepcopy(SEASON_CALENDAR.get(month, [])),
     }
