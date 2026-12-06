@@ -26,6 +26,7 @@ from app.services.home_picks import (
     pick_deals,
     pick_hero,
     signal_counts,
+    split_off_season,
     split_season_picks,
 )
 from app.services.price_cache import get_today_prices_cached
@@ -211,9 +212,17 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
         for i in data.items
     }
 
+    today_date = today_kst()
+
+    # 철 지난 품목(stale + 비시즌)은 메인 목록에서 빼 하단 접기로 보낸다.
+    # 집계(요약 타일·excluded_count)는 전체 품목 기준을 유지한다 — 숨긴 품목이
+    # 계산에서도 사라지면 "오래된 가격 N개 제외"가 실제보다 작아진다.
+    listed_items, off_season_items = split_off_season(data.items, today_date.month)
+    off_season_items.sort(key=lambda i: i.name)
+
     # 카테고리별 그룹핑 — 카테고리 내부는 🟢→🟡→🔴 신호 우선 정렬
     raw_categories: dict[str, list] = defaultdict(list)
-    for item in sorted(data.items, key=lambda i: _SIG_ORDER.get(signals.get(i.code), 1)):
+    for item in sorted(listed_items, key=lambda i: _SIG_ORDER.get(signals.get(i.code), 1)):
         raw_categories[item.category].append(item)
 
     category_cards: dict[str, list] = {
@@ -237,7 +246,6 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
     top_deal = deals[0] if deals else None
 
     # 이번 주 일~토 구조 — 과거 날짜도 실제 날씨 데이터 포함
-    today_date = today_kst()
     days_since_sunday = (today_date.weekday() + 1) % 7  # 일=0, 월=1, ..., 토=6
     week_start = today_date - timedelta(days=days_since_sunday)
 
@@ -322,6 +330,7 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
             "data_date_label": data_date_label,
             "category_cards": category_cards,
             "category_counts": category_counts,
+            "off_season_items": off_season_items,
             "category_emoji": CATEGORY_EMOJI,
             "unit_divisor": UNIT_DIVISOR,
             "total_count": data.count,

@@ -10,6 +10,7 @@ main.py의 index() 안에 인라인으로 흩어져 있던 선정 규칙을 모�
 
 from app.schemas.price import PriceItem
 from app.services.freshness import is_judgeable
+from app.services.item_season import is_off_season
 from app.services.staples import STAPLE_BONUS_PCT, STAPLE_ITEMS
 
 Signals = dict[str, str | None]
@@ -141,3 +142,24 @@ def pick_alternative(
     if not candidates:
         return None
     return min(candidates, key=lambda i: i.change_avg)
+
+
+def split_off_season(
+    items: list[PriceItem], month: int | None = None
+) -> tuple[list[PriceItem], list[PriceItem]]:
+    """메인 목록에 둘 품목과 "비시즌 품목 보기"로 접을 품목을 나눈다.
+
+    접는 조건은 **stale이면서 비시즌**인 것뿐이다.
+      - stale이지만 시즌 안 → 접지 않는다. 지금 조사돼야 하는데 안 된 것이라
+        회색 "조사 지연"으로 보이는 게 맞다(수집 고장을 감추지 않는다).
+      - 비시즌이지만 fresh → 접지 않는다. 가격이 최신이면 보여줄 이유가 있다.
+
+    반환: (visible, off_season)
+    """
+    visible, off_season = [], []
+    for item in items:
+        if item.freshness == "stale" and is_off_season(item.code, month):
+            off_season.append(item)
+        else:
+            visible.append(item)
+    return visible, off_season

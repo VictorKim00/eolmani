@@ -486,6 +486,24 @@
 </section>
 {% endfor %}
 
+<!-- 비시즌 품목 — 철이 지나 조사가 끊긴 품목. 메인 목록에서 빼 접어둔다 -->
+{% if off_season_items %}
+<details id="off-season" class="mb-8 group">
+  <summary class="cursor-pointer list-none flex items-center gap-2 rounded-xl border border-gray-100 bg-white px-4 py-3 text-sm text-gray-500 hover:bg-gray-50 transition-colors">
+    <span class="text-base">🍃</span>
+    <span class="font-semibold">비시즌 품목 보기</span>
+    <span class="text-xs text-gray-400">{{ off_season_items | length }}종 · 철이 지나 조사가 끊긴 품목이에요</span>
+    <span class="ml-auto text-gray-300 text-xs group-open:hidden">펼치기</span>
+    <span class="ml-auto text-gray-300 text-xs hidden group-open:inline">접기</span>
+  </summary>
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2.5">
+    {% for item in off_season_items %}
+    {{ item_card(item, signals[item.code], item.category) }}
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
 {% endif %}
 
 {% endblock %}
@@ -500,6 +518,34 @@
   const sections = document.querySelectorAll('[data-section]');
   const cards = document.querySelectorAll('.item-card');
   const noResults = document.getElementById('no-results');
+  // 비시즌 접기 — 섹션 목록([data-section])에 없으므로 따로 걸러준다.
+  // 접혀 있다고 검색에서 빠지면 "참외"를 찾을 수 없다.
+  const offSeason = document.getElementById('off-season');
+  // 검색 때문에 펼친 것인지 사용자가 직접 펼친 것인지 구분한다.
+  // 직접 펼친 것을 검색어 지울 때 되접으면 사용자와 싸우게 된다.
+  let offSeasonAutoOpened = false;
+
+  function filterOffSeason(query, catFilter) {
+    if (!offSeason) return 0;
+    let visible = 0;
+    offSeason.querySelectorAll('.item-card').forEach(card => {
+      const nameMatch = !query || card.dataset.name.includes(query);
+      const tabMatch = catFilter === '전체' || catFilter === card.dataset.cat;
+      const show = nameMatch && tabMatch;
+      card.style.display = show ? '' : 'none';
+      if (show) visible++;
+    });
+    offSeason.style.display = visible > 0 ? '' : 'none';
+    // 검색어가 접힌 품목에 걸리면 펼쳐서 보여준다
+    if (query && visible > 0 && !offSeason.open) {
+      offSeason.open = true;
+      offSeasonAutoOpened = true;
+    } else if (!query && offSeasonAutoOpened) {
+      offSeason.open = false;
+      offSeasonAutoOpened = false;
+    }
+    return visible;
+  }
 
   function applyFilter() {
     const query = searchInput.value.toLowerCase().trim();
@@ -525,6 +571,8 @@
       totalVisible += sectionVisible;
     });
 
+    totalVisible += filterOffSeason(query, catFilter);
+
     noResults.classList.toggle('hidden', totalVisible > 0);
   }
 
@@ -540,6 +588,13 @@
       btn.classList.toggle('border-gray-200', !isActive);
     });
     applyFilter();
+  }
+
+  if (offSeason) {
+    offSeason.addEventListener('toggle', () => {
+      // 사용자가 직접 접거나 펼쳤으면 그 상태를 존중한다
+      if (!offSeason.open) offSeasonAutoOpened = false;
+    });
   }
 
   tabBtns.forEach(btn => {
