@@ -143,7 +143,13 @@ async def _collect_national(
 
 
 async def _collect_regional(
-    db, items: list[Item], today: date, skipped: Counter, api_rows: Counter, saved_by_item: Counter
+    db,
+    items: list[Item],
+    today: date,
+    skipped: Counter,
+    api_rows: Counter,
+    saved_by_item: Counter,
+    variety_share: dict[str, tuple[float, str, float]] | None = None,
 ) -> int:
     """기간별 API → 지역별 가격 수집 (품목당 1 call, 전 지역·최근 N일 포함).
 
@@ -168,6 +174,10 @@ async def _collect_regional(
                 continue
 
             api_rows[item.code] += len(rows)
+            if variety_share is not None and item.kamis_kind_code:
+                share = _variety_share(rows, item.kamis_kind_code)
+                if share is not None:
+                    variety_share[item.code] = share
             by_region = group_by_region(rows)
             for sgg_cd, region_rows in by_region.items():
                 # '1000'=전국(축산 등 recent API에 없는 품목), 그 외 시군구 코드
@@ -207,6 +217,93 @@ async def _collect_regional(
             logger.warning(f"[지역/{item.code}] 기간별 실패: {e}")
 
     return saved
+
+
+def _variety_share(rows: list[dict], kind_code: str) -> tuple[float, str, float] | None:
+    """최신 조사일 기준, 우리 품종이 조사 지역 중 몇 %인지.
+
+    반환: (우리 점유율%, 1위 품종명, 1위 점유율%). 최신일 행이 없으면 None.
+
+    같은 품목 안에서 조사 품종은 계절마다 교대한다. 주력 품종은 대부분의 지역에서
+    조사되므로 점유율이 높고, 철이 지난 품종은 몇 곳에만 남는다. 실측 분포에서
+    정상 품목의 최저가 51.6%(오이), 어긋난 사과(홍로)가 6.8%로 뚜렷이 갈린다.
+    """
+    if not rows:
+        return None
+    newest = max((r.get("exmn_ymd") or "") for r in rows)
+    latest = [r for r in rows if (r.get("exmn_ymd") or "") == newest]
+    if not latest:
+        return None
+
+    counts: Counter = Counter(r.get("vrty_cd") for r in latest)
+    total = sum(counts.values())
+    if not total:
+        return None
+
+    mine = counts.get(kind_code, 0) / total * 100
+    top_cd, top_n = counts.most_common(1)[0]
+    top_nm = next(
+        (r.get("vrty_nm") or "?" for r in latest if r.get("vrty_cd") == top_cd), "?"
+    )
+    return (mine, top_nm, top_n / total * 100)
+
+
+# 점유율만으로는 부족하다. 풋고추처럼 품종이 애초에 잘게 쪼개진 품목이 있다
+# (꽈리 26.9% · 청양 26.9% · 오이맛 26.3% · 녹광 19.9%) — 우리가 녹광을 쥔 건
+# 정상인데 절대 점유율은 20% 아래다. 그래서 **1위와의 배수**를 함께 본다.
+#   사과(어긋남) : 6.8% vs 후지 53.4% = 7.9배  → 플래그
+#   풋고추(정상) : 19.9% vs 꽈리 26.9% = 1.4배  → 통과
+_VARIETY_SHARE_FLOOR = 20.0
+_VARIETY_TOP_RATIO = 2.0
+
+
+def _is_minority(share: tuple[float, str, float]) -> bool:
+    """우리 품종이 비주력으로 밀려났는가. 점유율이 낮고 **동시에** 1위와 격차가 클 때만."""
+    mine, _, top_pct = share
+    return mine < _VARIETY_SHARE_FLOOR and top_pct >= _VARIETY_TOP_RATIO * mine
+
+
+def _find_variety_drift(
+    items: list[Item], variety_share: dict[str, tuple[float, str, float]]
+) -> list[str]:
+    """우리 품종이 비주력으로 밀려난 품목을 찾는다.
+
+    `_find_mapping_drift`는 "데이터가 하나도 안 들어올 때"만 잡는다. 하지만 철이
+    지난 품종도 소수 지역에서는 계속 조사되므로 저장이 일어나고, 그 사이 가격은
+    비주력 품종 값이 된다. 2026-09에 사과를 후지→홍로로 바꾼 뒤 12월까지 홍로
+    가격(22,458원)이 "사과"로 나갔던 게 이 경우다 — 후지는 18,202원이었다.
+
+    **그룹은 한 덩어리로 본다.** 배추·무·포도처럼 품종별 형제 품목이 있으면
+    비시즌 품종이 밀려나는 건 정상이다 — 형제 중 하나가 주력이면 문제없다.
+    """
+    by_group: dict[str, list[Item]] = {}
+    singles: list[Item] = []
+    for item in items:
+        if item.group_code:
+            by_group.setdefault(item.group_code, []).append(item)
+        else:
+            singles.append(item)
+
+    def healthy(group: list[Item]) -> bool:
+        """그룹 안에 주력 품종을 쥔 형제가 하나라도 있으면 건강하다."""
+        return any(
+            not _is_minority(variety_share[i.code])
+            for i in group
+            if i.code in variety_share
+        )
+
+    flagged: list[str] = []
+    for item in singles:
+        share = variety_share.get(item.code)
+        if share and _is_minority(share):
+            mine, top_nm, top_pct = share
+            flagged.append(f"{item.code}(우리 {mine:.1f}% ↔ {top_nm} {top_pct:.1f}%)")
+
+    for code, group in by_group.items():
+        if any(i.code in variety_share for i in group) and not healthy(group):
+            flagged.append(f"{code}(그룹 전체가 비주력)")
+
+    return sorted(flagged)
 
 
 def _find_mapping_drift(
@@ -262,12 +359,15 @@ async def collect_prices(trigger: str = "schedule") -> None:
             skipped: Counter = Counter()
             api_rows: Counter = Counter()
             saved_by_item: Counter = Counter()
+            variety_share: dict[str, tuple[float, str, float]] = {}
 
             national = await _collect_national(db, items, skipped, saved_by_item)
             db.commit()
             logger.info(f"[수집/전국] {national}건")
 
-            regional = await _collect_regional(db, items, today, skipped, api_rows, saved_by_item)
+            regional = await _collect_regional(
+                db, items, today, skipped, api_rows, saved_by_item, variety_share
+            )
             db.commit()
             logger.info(f"[수집/지역] {regional}건")
 
@@ -281,6 +381,15 @@ async def collect_prices(trigger: str = "schedule") -> None:
             # 제철이 끝나 최근 구간에 아무것도 없는 품목은 여기 안 걸린다 — 정상이다.
             # (최근일자 API는 품종별 '마지막' 행을 계속 돌려주므로 세지 않는다)
             # 최근 창 안에 저장된 게 하나도 없으면 매핑이 현재 조사와 어긋난 것이다
+            # 품종이 비주력으로 밀려난 품목(데이터는 오는데 값이 틀린 경우)
+            variety_drift = _find_variety_drift(items, variety_share)
+            if variety_drift:
+                logger.warning(
+                    f"[품종 점검 필요] {len(variety_drift)}개 — 우리 품종이 조사 지역의 "
+                    f"{_VARIETY_SHARE_FLOOR:.0f}% 미만으로 밀려났습니다(비주력 품종 가격이 "
+                    f"나가는 중일 수 있습니다): {', '.join(variety_drift)}"
+                )
+
             needs_review = _find_mapping_drift(items, api_rows, saved_by_item)
             if needs_review:
                 logger.warning(

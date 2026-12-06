@@ -52,11 +52,11 @@ SEASON_CALENDAR: dict[int, list[dict]] = {
     ],
     9: [
         {"emoji": "🍇", "name": "포도", "reason": "샤인머스켓 최성수기 — 추석 전 대량 구매", "item_code": "grape_shine"},
-        {"emoji": "🍎", "name": "사과", "reason": "햇사과 출하 — 추석 전 대량 구매", "item_code": "apple"},
+        {"emoji": "🍎", "name": "사과(홍로)", "reason": "햇사과 출하 — 추석 전 대량 구매", "item_code": "apple_hongro"},
         {"emoji": "🍐", "name": "배", "reason": "햇배 출하 — 추석 전 대량 구매", "item_code": "pear"},
     ],
     10: [
-        {"emoji": "🍎", "name": "사과", "reason": "추석 이후 가격 안정기", "item_code": "apple"},
+        {"emoji": "🍎", "name": "사과(홍로)", "reason": "추석 이후 가격 안정기", "item_code": "apple_hongro"},
         {"emoji": "🥬", "name": "배추(월동)", "reason": "김장 준비 — 10월 말이 가격 저점", "item_code": "cabbage"},
         {"emoji": "🧄", "name": "마늘", "reason": "김장용 양념 채소 — 미리 확보", "item_code": "garlic"},
     ],

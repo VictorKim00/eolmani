@@ -26,6 +26,11 @@ ITEM_SEASON_MONTHS: dict[str, frozenset[int]] = {
     "korean_melon": frozenset({4, 5, 6, 7, 8, 9}),      # 참외: 관측 4·8·9
     "peach": frozenset({6, 7, 8, 9}),                    # 복숭아: 관측 8·9
     "grape_campbell": frozenset({8, 9, 10, 11}),         # 포도(캠벨): 관측 10·11
+    # 사과 — 후지와 홍로가 상보적이다. 실측(2026): 후지 1~8월·11~12월 매일,
+    # 9월 0일·10월 4일 / 홍로 8~12월, 1~7월 전무. 둘 다 그룹 "apple"의 형제라
+    # 하나가 접혀도 그룹 카드는 남는다.
+    "apple": frozenset({1, 2, 3, 4, 5, 6, 7, 8, 11, 12}),   # 후지: 9~10월 공백
+    "apple_hongro": frozenset({8, 9, 10, 11, 12}),           # 홍로: 1~7월 전무
     # 채소 — 품종이 계절로 갈리는 것들
     "cabbage_spring": frozenset({5, 6, 7}),              # 배추(봄): 관측 6·7
     "radish_spring": frozenset({6, 7, 8}),               # 무(봄): 관측 7·8

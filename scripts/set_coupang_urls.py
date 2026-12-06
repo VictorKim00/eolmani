@@ -69,6 +69,7 @@ COUPANG_URLS: dict[str, str] = {
 
     # ── 과일 ─────────────────────────────────────────────────────────
     "apple":            "https://link.coupang.com/a/eCPCtu",
+    "apple_hongro":     "https://link.coupang.com/a/eCPCtu",  # 사과 공용 검색 링크
     "pear":             "https://link.coupang.com/a/eCPF7i",
     "strawberry":       "https://link.coupang.com/a/eCPHKY",
     "banana":           "https://link.coupang.com/a/eCPJuW",

@@ -63,7 +63,13 @@ ITEMS = [
     {"code": "broccoli",        "name": "브로콜리",       "category": "채소", "unit": "1개",   "kamis_category_code": "200", "kamis_item_code": "280",  "kamis_kind_code": "00", "kamis_rank": "상품"},
     {"code": "cherry_tomato",   "name": "방울토마토",     "category": "채소", "unit": "1kg",   "kamis_category_code": "200", "kamis_item_code": "422",  "kamis_kind_code": "02", "kamis_rank": "상품"},  # 대추방울토마토. 01은 조사 중단
     # ── 과일 (category 400 + KAMIS 200 일부) ────────────────────────
-    {"code": "apple",           "name": "사과",           "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "411",  "kamis_kind_code": "07", "kamis_rank": "상품"},  # 홍로(추석사과, 9월 출하). 후지(05)는 10~11월 출하라 9월엔 조사 끊김
+    # 사과 그룹: 후지 / 홍로 — 품종이 계절마다 교대해서 하나로는 1년을 못 덮는다.
+    #   후지 1~8월 매일 · 9월 0일 · 10월 4일 · 11~12월 매일
+    #   홍로 8~12월만 · 1~7월 전무
+    # 2026-09에 apple 하나를 후지→홍로로 바꿨다가, 12월까지 홍로(22,458원)가 "사과"로
+    # 나갔다(후지는 18,202원). 품종을 고정하면 1년에 한 번 반드시 틀리므로 그룹으로 쪼갠다.
+    {"code": "apple",           "name": "사과(후지)",     "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "411",  "kamis_kind_code": "05", "kamis_rank": "상품", "group_code": "apple", "variant_label": "후지", "sort_order": 0},
+    {"code": "apple_hongro",    "name": "사과(홍로)",     "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "411",  "kamis_kind_code": "07", "kamis_rank": "상품", "group_code": "apple", "variant_label": "홍로", "sort_order": 1},
     {"code": "pear",            "name": "배",             "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "412",  "kamis_kind_code": "01", "kamis_rank": "상품"},
     {"code": "mandarin",        "name": "감귤",           "category": "과일", "unit": "10개",  "kamis_category_code": "400", "kamis_item_code": "415",  "kamis_kind_code": "01", "kamis_rank": "M과"},  # 노지 감귤. 시설(02)은 2026-11 이후 조사 중단
     {"code": "strawberry",      "name": "딸기",           "category": "과일", "unit": "500g",  "kamis_category_code": "200", "kamis_item_code": "226",  "kamis_kind_code": "00", "kamis_rank": "상품"},
