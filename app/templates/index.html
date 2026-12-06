@@ -293,6 +293,50 @@
 </section>
 {% endif %}
 
+<!-- 제철이지만 지금은 비싼 품목 — 추천에서 분리하고 대체 품목을 제안한다 -->
+{% if season.expensive %}
+<section class="mb-8">
+  <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">🍂 제철이지만 지금은 비싸요</h2>
+  <p class="text-xs text-gray-400 mb-3">제철이라 눈에 띄지만, 작년 이맘때보다 비싼 편이라 조금 기다려도 좋아요</p>
+  <div class="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-50 overflow-hidden">
+    {% for s in season.expensive %}
+    <div class="px-4 py-3">
+      <a href="/items/{{ s.item_code }}{{ region_qs }}" class="flex items-start gap-3 -mx-4 -my-3 px-4 py-3 hover:bg-gray-50 transition-colors">
+        <span class="text-xl mt-0.5">{{ s.emoji }}</span>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <p class="font-semibold text-gray-800 text-sm truncate">{{ s.name }}</p>
+              {% if s.signal %}{{ signal_pill(s.signal) }}{% endif %}
+            </div>
+            {% if s.price %}
+            <span class="shrink-0 text-sm font-bold text-gray-700">{{ "{:,.0f}".format(s.price) }}원</span>
+            {% endif %}
+          </div>
+          <p class="text-xs text-gray-400 mt-0.5">{{ s.reason }}</p>
+          {% if s.stats %}
+          <p class="text-xs mt-1 font-medium
+            {% if s.stats.pct_diff < 0 %}text-blue-500
+            {% elif s.stats.pct_diff > 0 %}text-red-500
+            {% else %}text-gray-400{% endif %}">{{ s.stats.label }}</p>
+          {% endif %}
+        </div>
+      </a>
+      {% if s.alternative %}
+      <a href="/items/{{ s.alternative.code }}{{ region_qs }}"
+         class="mt-2 flex items-center gap-2 rounded-xl bg-green-50 px-3 py-2 hover:bg-green-100 transition-colors">
+        <span class="text-xs text-green-700 shrink-0">대신</span>
+        <span class="text-xs font-bold text-green-800 truncate">{{ s.alternative.name }}</span>
+        <span class="text-xs text-green-700 shrink-0">— 지금 살 때예요</span>
+        <span class="ml-auto shrink-0 text-xs font-bold text-green-800">{{ "{:,.0f}".format(s.alternative.price) }}원</span>
+      </a>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <!-- 이번 주 많이 싸진 품목 -->
 {% if deals %}
 <section class="mb-8">

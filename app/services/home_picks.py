@@ -89,3 +89,55 @@ def fresh_ratio(items: list[PriceItem]) -> float:
     if not items:
         return 0.0
     return sum(1 for i in items if i.freshness == "fresh") / len(items)
+
+
+def split_season_picks(
+    picks: list[dict], items: list[PriceItem], signals: Signals
+) -> tuple[list[dict], list[dict]]:
+    """월별 추천을 '지금 사두면 이득'과 '제철이지만 비싼 것'으로 나눈다.
+
+    제철이라는 이유만으로 🔴 품목을 "지금 사두면 이득" 아래 세우면 추천과
+    신호가 서로 모순된다(12월 갈치가 '비쌈'인데 첫 줄에 있었다). 신호를
+    지우는 대신 자리를 옮기고, 같은 카테고리의 🟢 품목을 대신 제안한다.
+
+    비싼 picks에는 `alternative` 키가 붙는다 (후보가 없으면 None).
+    반환: (recommended, expensive)
+    """
+    by_code = {i.code: i for i in items}
+    recommended = [p for p in picks if p.get("signal") != "red"]
+    expensive = [p for p in picks if p.get("signal") == "red"]
+
+    # 이미 추천 줄에 서 있는 품목을 대체 품목으로 또 내보내지 않는다
+    shown = {p.get("item_code") for p in picks}
+    for pick in expensive:
+        item = by_code.get(pick.get("item_code"))
+        pick["alternative"] = (
+            pick_alternative(item.category, items, signals, exclude=shown)
+            if item is not None
+            else None
+        )
+    return recommended, expensive
+
+
+def pick_alternative(
+    category: str,
+    items: list[PriceItem],
+    signals: Signals,
+    exclude: set[str] | None = None,
+) -> PriceItem | None:
+    """같은 카테고리에서 지금 '살 때'인 품목 하나. 없으면 None.
+
+    stale 품목은 judgeable_items가 걸러내므로 오래된 가격이 대체안으로
+    올라오지 않는다. 평년 대비 가장 저렴한 것을 고른다.
+    """
+    skip = exclude or set()
+    candidates = [
+        i for i in judgeable_items(items)
+        if i.category == category
+        and i.code not in skip
+        and signals.get(i.code) == "green"
+        and i.change_avg is not None
+    ]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda i: i.change_avg)

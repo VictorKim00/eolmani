@@ -21,7 +21,13 @@ from app.services.collection_health import get_data_health
 from app.services.self_heal import maybe_self_heal
 from app.services.events_service import get_active_event, get_event
 from app.services.freshness import FRESHNESS_LABEL, today_kst
-from app.services.home_picks import fresh_ratio, pick_deals, pick_hero, signal_counts
+from app.services.home_picks import (
+    fresh_ratio,
+    pick_deals,
+    pick_hero,
+    signal_counts,
+    split_season_picks,
+)
 from app.services.price_cache import get_today_prices_cached
 from app.services.price_service import get_event_summary, get_item_history, get_regional_snapshot
 from app.services.price_stats_service import enrich_season_picks, get_month_vs_annual
@@ -280,6 +286,11 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
             pick["signal"] = None
             pick["price"] = None
             pick["unit"] = None
+
+    # 🔴 품목은 "지금 사두면 이득"에서 빼고 "제철이지만 비싸요"로 옮긴다
+    season["picks"], season["expensive"] = split_season_picks(
+        season["picks"], data.items, signals
+    )
 
     category_counts = {cat: len(cards) for cat, cards in category_cards.items()}
 
