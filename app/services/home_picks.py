@@ -8,6 +8,9 @@ main.py의 index() 안에 인라인으로 흩어져 있던 선정 규칙을 모�
   2) DB 없이 테스트할 수 있게 한다
 """
 
+from collections import Counter
+from datetime import date
+
 from app.schemas.price import PriceItem
 from app.services.freshness import is_judgeable
 from app.services.item_season import is_off_season
@@ -163,3 +166,39 @@ def split_off_season(
         else:
             visible.append(item)
     return visible, off_season
+
+
+# 최빈 조사일이 이보다 오래되면 소스 공표 주기가 아니라 진짜 이상이다
+_SURVEY_DELAY_WARN_DAYS = 14
+
+
+def survey_basis(items: list[PriceItem], today: date) -> tuple[str | None, bool]:
+    """헤더에 띄울 "언제 조사한 가격인가" 라벨. 반환: (라벨, 경고여부)
+
+    전에는 fresh(0~3일) 비율이 80% 미만이면 무조건 "일부 품목 조사 지연"을 띄웠다.
+    그런데 전국 평균은 축산만 매일 공표되고 채소·과일·곡물·수산은 주 단위라,
+    그 조건이 거의 영원히 참이었다 — 경고가 상시로 켜져 정보가 아니라 소음이 됐다.
+
+    **최빈 조사일**을 쓴다. `max()`를 쓰면 매일 들어오는 축산 9종 때문에 "12/5
+    기준"이 되는데, 화면의 48종은 12/1이라 그게 오히려 거짓말이다.
+
+    "지연"이라는 말은 진짜 지연일 때만 쓴다. 수집기가 멀쩡한데 소스가 주 단위로
+    내는 건 지연이 아니라 그 데이터의 성질이다. 수집 자체가 멈춘 경우는
+    /health/data와 워치독이 따로 본다.
+    """
+    judgeable = judgeable_items(items)
+    if not judgeable:
+        return None, False
+
+    counts = Counter(i.recorded_date for i in judgeable)
+    # 동점이면 더 최근 날짜를 쓴다 — 같은 비중이면 최신이 덜 오해를 부른다
+    basis = max(counts, key=lambda d: (counts[d], d))
+    gap = (today - basis).days
+
+    if gap >= _SURVEY_DELAY_WARN_DAYS:
+        return f"⚠ 조사 지연 — {basis.strftime('%-m/%-d')} 기준", True
+    if gap <= 0:
+        return None, False  # 오늘 조사분이면 굳이 알릴 것이 없다
+    if gap == 1:
+        return "어제 조사 기준", False
+    return f"대부분 {basis.strftime('%-m/%-d')} 조사 기준", False

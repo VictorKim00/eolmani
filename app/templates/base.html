@@ -84,7 +84,7 @@
         <span class="text-xs text-gray-400">
           {{ today }}
           {% if data_date_label is defined and data_date_label %}
-          <span class="ml-1 text-orange-400">· {{ data_date_label }}</span>
+          <span class="ml-1 {% if data_date_warn is defined and data_date_warn %}text-orange-400{% else %}text-gray-400{% endif %}">· {{ data_date_label }}</span>
           {% endif %}
         </span>
       </div>

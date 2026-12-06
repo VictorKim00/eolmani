@@ -28,6 +28,7 @@ from app.services.home_picks import (
     signal_counts,
     split_off_season,
     split_season_picks,
+    survey_basis,
 )
 from app.services.price_cache import get_today_prices_cached
 from app.services.price_service import get_event_summary, get_item_history, get_regional_snapshot
@@ -306,22 +307,12 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
     # 히어로 카드: 🟢 품목 중 평년 대비 가장 저렴한 순 최대 3개
     hero_items = pick_hero(data.items, signals)
 
-    # 데이터 기준일 라벨 — 대부분 fresh일 때만 단일 기준일을 내세운다.
-    # 품목별 조사일이 갈리는 상황에서 전역 "오늘 기준"은 오해를 부른다.
-    judgeable_for_label = [i for i in data.items if i.freshness != "stale"]
-    last_data_date = max((i.recorded_date for i in judgeable_for_label), default=None)
-    # 비율은 '판단 가능한 품목' 기준으로 센다. 전체로 세면 계절이 끝난 품목
-    # (복숭아·참외 등 상시 10종) 때문에 경고가 영원히 켜져 있어 의미를 잃는다.
-    # 오래된 품목 수는 요약 배너가 따로 알린다.
-    ratio = fresh_ratio(judgeable_for_label)
-    if ratio < 0.8:
-        data_date_label = "일부 품목 조사 지연"
-    elif last_data_date is None or last_data_date == today_date:
-        data_date_label = None  # 오늘 기준이면 굳이 알릴 것이 없다
-    elif last_data_date == today_date - timedelta(days=1):
-        data_date_label = "어제 기준"
-    else:
-        data_date_label = f"{last_data_date.strftime('%-m/%-d')} 기준"
+    # 데이터 기준일 라벨 — 최빈 조사일을 그대로 말한다.
+    # 전에는 fresh(0~3일) 비율이 80% 미만이면 "일부 품목 조사 지연"을 띄웠는데,
+    # 전국 평균이 축산만 매일·나머지는 주 단위로 공표돼 그 경고가 상시로 켜져 있었다.
+    # max()가 아니라 최빈값인 이유는 survey_basis 주석 참고.
+    ratio = fresh_ratio([i for i in data.items if i.freshness != "stale"])
+    data_date_label, data_date_warn = survey_basis(data.items, today_date)
 
     return templates.TemplateResponse(
         request,
@@ -329,6 +320,7 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
         {
             "today": today_date.strftime("%Y년 %m월 %d일"),
             "data_date_label": data_date_label,
+            "data_date_warn": data_date_warn,
             "category_cards": category_cards,
             "category_counts": category_counts,
             "off_season_items": off_season_items,
