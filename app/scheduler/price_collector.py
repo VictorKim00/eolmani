@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+from sqlalchemy import delete
 from sqlalchemy.dialects.postgresql import insert
 
 from app.database import SessionLocal
@@ -61,6 +62,11 @@ _RECENT_SAVE_WINDOW_DAYS = 7
 # 지역별 소매가는 조사일로부터 며칠 늦게 공표된다. 수집 시점의 "오늘"만 조회하면
 # 항상 0건이 되므로, 매 수집마다 최근 N일 구간을 다시 훑어 누락분을 채운다.
 _REGIONAL_LOOKBACK_DAYS = 5
+
+# 주 1회(월요일)와 수동 수집 때는 더 긴 구간을 훑어, 5일 창 밖으로 밀려난 오염을
+# 거둬들인다. 소스가 조사 품종을 바꾸거나 지역이 조사를 멈추면, 그 전에 저장된
+# 행은 날짜가 최신이라 freshness 경고에도 안 걸린 채 계속 표시된다.
+_REGIONAL_DEEP_LOOKBACK_DAYS = 35
 
 
 def _upsert(db, item_id: int, price: float, recorded_date: date, region_code: str) -> None:
@@ -150,13 +156,16 @@ async def _collect_regional(
     api_rows: Counter,
     saved_by_item: Counter,
     variety_share: dict[str, tuple[float, str, float]] | None = None,
+    deep: bool = False,
+    expired: Counter | None = None,
 ) -> int:
     """기간별 API → 지역별 가격 수집 (품목당 1 call, 전 지역·최근 N일 포함).
 
     소매가 공표 지연 때문에 today 단일일이 아니라 [today-LOOKBACK, today] 구간을
     매번 다시 훑어 insert-ignore 한다. 지역별 값은 사후 정정될 수 있어 upsert.
     """
-    date_from = (today - timedelta(days=_REGIONAL_LOOKBACK_DAYS)).strftime("%Y%m%d")
+    lookback = _REGIONAL_DEEP_LOOKBACK_DAYS if deep else _REGIONAL_LOOKBACK_DAYS
+    date_from = (today - timedelta(days=lookback)).strftime("%Y%m%d")
     date_to = today.strftime("%Y%m%d")
     saved = 0
 
@@ -199,6 +208,15 @@ async def _collect_regional(
                     row = find_grade_row(date_rows, item.kamis_rank, item.kamis_kind_code or None, item.code, item.unit)
                     if row is None:
                         skipped[item.code] += 1
+                        # 그 지역이 그날 조사는 했는데(date_rows 존재) 우리 품종이
+                        # 없다 → 저장돼 있던 값은 다른 품종에서 온 것이다. 지운다.
+                        # 건너뛰기만 하면 그 행이 '최신 가격'으로 영원히 남는다.
+                        if expired is not None:
+                            gone = _delete_regional_row(
+                                db, item.id, target_region, date.fromisoformat(ymd)
+                            )
+                            if gone:
+                                expired[item.code] += gone
                         continue
                     price = _parse_price(row.get("exmn_dd_prc"))
                     if not price:
@@ -217,6 +235,26 @@ async def _collect_regional(
             logger.warning(f"[지역/{item.code}] 기간별 실패: {e}")
 
     return saved
+
+
+def _delete_regional_row(db, item_id: int, region_code: str, recorded_date: date) -> int:
+    """그 지역·그 날짜에 우리 품종이 조사되지 않았음이 확인된 행을 지운다.
+
+    **왜 지워야 하나**: 엄격 매칭(커밋 2123366)은 *새로* 틀린 값이 들어오는 건
+    막지만, 그 전에 저장된 행은 손대지 않는다. 고양의 "고등어"에 수입산(염장)
+    1손 가격 14,900원이 남아 있었다 — 실제 국산 신선냉장은 4,900원대다. 날짜가
+    최신이라 '오래된 가격' 경고에도 안 걸리고, 품목 단위 freshness로도 안 잡힌다.
+
+    근거가 분명할 때만 지운다 — "그날 그 지역에 조사 행이 분명히 있는데
+    우리 품종만 없다". 지역이 그날 아예 조사를 안 했으면 호출되지 않는다.
+    """
+    return db.execute(
+        delete(PriceHistory).where(
+            PriceHistory.item_id == item_id,
+            PriceHistory.region_code == region_code,
+            PriceHistory.recorded_date == recorded_date,
+        )
+    ).rowcount
 
 
 def _variety_share(rows: list[dict], kind_code: str) -> tuple[float, str, float] | None:
@@ -360,16 +398,27 @@ async def collect_prices(trigger: str = "schedule") -> None:
             api_rows: Counter = Counter()
             saved_by_item: Counter = Counter()
             variety_share: dict[str, tuple[float, str, float]] = {}
+            expired: Counter = Counter()
+            # 월요일과 수동 수집 때는 긴 구간을 훑어 5일 창 밖의 오염까지 거둔다
+            deep = today.weekday() == 0 or trigger == "admin"
 
             national = await _collect_national(db, items, skipped, saved_by_item)
             db.commit()
             logger.info(f"[수집/전국] {national}건")
 
             regional = await _collect_regional(
-                db, items, today, skipped, api_rows, saved_by_item, variety_share
+                db, items, today, skipped, api_rows, saved_by_item, variety_share,
+                deep=deep, expired=expired,
             )
             db.commit()
             logger.info(f"[수집/지역] {regional}건")
+
+            if expired:
+                top = ", ".join(f"{code}:{n}" for code, n in expired.most_common(8))
+                logger.warning(
+                    f"[오염 행 정리] {sum(expired.values())}행 삭제 — 그 지역이 조사는 "
+                    f"했으나 우리 품종이 없어 다른 품종 값이 남아 있던 행입니다: {top}"
+                )
 
             if skipped:
                 # 지역마다 조사 품종·등급이 달라 일부 건너뛰는 건 정상이다.
