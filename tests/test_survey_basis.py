@@ -26,7 +26,7 @@ def test_uses_mode_not_max() -> None:
     """축산 9종이 매일 들어와도, 화면의 다수인 12/1을 기준으로 말해야 한다."""
     items = [make(f"v{i}", 5) for i in range(48)] + [make(f"m{i}", 1) for i in range(9)]
     label, warn = survey_basis(items, TODAY)
-    assert label == "대부분 12/1 조사 기준"
+    assert label == "12/1 조사 기준"
     assert warn is False
 
 

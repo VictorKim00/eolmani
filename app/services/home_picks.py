@@ -201,4 +201,4 @@ def survey_basis(items: list[PriceItem], today: date) -> tuple[str | None, bool]
         return None, False  # 오늘 조사분이면 굳이 알릴 것이 없다
     if gap == 1:
         return "어제 조사 기준", False
-    return f"대부분 {basis.strftime('%-m/%-d')} 조사 기준", False
+    return f"{basis.strftime('%-m/%-d')} 조사 기준", False
