@@ -29,6 +29,8 @@ from app.services.collection_health import (
     is_stalled,
     last_success_at,
     start_run,
+    is_national_stalled,
+    national_lag_dates,
 )
 from app.services.freshness import KST, today_kst
 from app.services.price_cache import invalidate as invalidate_price_cache
@@ -292,6 +294,9 @@ def _variety_share(rows: list[dict], kind_code: str) -> tuple[float, str, float]
 #   사과(어긋남) : 6.8% vs 후지 53.4% = 7.9배  → 플래그
 #   풋고추(정상) : 19.9% vs 꽈리 26.9% = 1.4배  → 통과
 _VARIETY_SHARE_FLOOR = 20.0
+
+# 고아 행이 이만큼 한꺼번에 지워지면 조사 구성이 바뀐 것이다
+_EXPIRED_ALERT_THRESHOLD = 20
 _VARIETY_TOP_RATIO = 2.0
 
 
@@ -414,11 +419,20 @@ async def collect_prices(trigger: str = "schedule") -> None:
             logger.info(f"[수집/지역] {regional}건")
 
             if expired:
+                total_expired = sum(expired.values())
                 top = ", ".join(f"{code}:{n}" for code, n in expired.most_common(8))
                 logger.warning(
-                    f"[오염 행 정리] {sum(expired.values())}행 삭제 — 그 지역이 조사는 "
+                    f"[오염 행 정리] {total_expired}행 삭제 — 그 지역이 조사는 "
                     f"했으나 우리 품종이 없어 다른 품종 값이 남아 있던 행입니다: {top}"
                 )
+                # 평상시엔 0건이다. 한꺼번에 많이 지워졌다면 조사 구성이 바뀐 것이라
+                # 사람이 봐야 한다. 소량은 지역별 품종 교대로 늘 생기므로 알리지 않는다.
+                if total_expired >= _EXPIRED_ALERT_THRESHOLD:
+                    await notify(
+                        f"🧹 얼마니 오염 행 {total_expired}행 정리됨\n{top}\n"
+                        f"조사 품종 구성이 바뀐 품목이 있는지 확인이 필요합니다.",
+                        key="expired",
+                    )
 
             if skipped:
                 # 지역마다 조사 품종·등급이 달라 일부 건너뛰는 건 정상이다.
@@ -438,6 +452,13 @@ async def collect_prices(trigger: str = "schedule") -> None:
                     f"{_VARIETY_SHARE_FLOOR:.0f}% 미만으로 밀려났습니다(비주력 품종 가격이 "
                     f"나가는 중일 수 있습니다): {', '.join(variety_drift)}"
                 )
+                # 사과가 홍로로 23% 비싸게 나갔던 게 이 경우다 — 사람이 봐야 고친다
+                await notify(
+                    f"🥬 얼마니 품종 매핑 점검 필요 ({len(variety_drift)}종)\n"
+                    f"{chr(10).join(variety_drift[:5])}\n"
+                    f"비주력 품종 가격이 나가는 중일 수 있습니다.",
+                    key="variety",
+                )
 
             needs_review = _find_mapping_drift(items, api_rows, saved_by_item)
             if needs_review:
@@ -445,6 +466,21 @@ async def collect_prices(trigger: str = "schedule") -> None:
                     f"[매핑 점검 필요] {len(needs_review)}개 — 기간별 API에 데이터가 있는데 "
                     f"최근 날짜로 하나도 저장되지 않았습니다(품종·등급·단위 변경 의심): "
                     f"{', '.join(needs_review)}"
+                )
+
+            # 전국 평균만 멈추는 경우: 수집은 성공인데 홈 기본값이 일주일 전 가격이 된다.
+            nat_date, reg_date = national_lag_dates(db)
+            if is_national_stalled(nat_date, reg_date):
+                lag = (reg_date - nat_date).days
+                logger.warning(
+                    f"[전국 평균 정지] 전국 {nat_date} vs 지역 {reg_date} — {lag}일 차이"
+                )
+                await notify(
+                    f"📉 얼마니 전국 평균이 {lag}일째 갱신되지 않습니다.\n"
+                    f"전국 {nat_date} · 지역 {reg_date}\n"
+                    f"지역 데이터는 들어오는데 전국 평균(recent/price)만 멈춘 상태입니다. "
+                    f"홈 기본값이 전국 평균이라 사용자에게 오래된 가격이 보입니다.",
+                    key="national_lag",
                 )
 
             logger.info(f"[수집 완료] {today} — total {national + regional}건")

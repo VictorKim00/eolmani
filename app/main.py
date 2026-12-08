@@ -17,6 +17,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.item import Item as ItemModel
 from app.scheduler.price_collector import collect_if_stalled, collect_prices, start_scheduler, stop_scheduler
+from app.services.alerts import notify
 from app.services.collection_health import get_data_health
 from app.services.self_heal import maybe_self_heal
 from app.services.events_service import get_active_event, get_event
@@ -476,6 +477,28 @@ async def admin_collect(request: Request):
     _require_admin(request)
     await collect_prices(trigger="admin")
     return {"status": "ok", "message": "수집 완료"}
+
+
+@app.post("/admin/test-alert")
+async def admin_test_alert(request: Request):
+    """알림 채널이 실제로 동작하는지 확인. 쿨다운을 무시하고 한 통 보낸다.
+
+    이게 없으면 알림이 가는지 보려면 진짜 장애가 나기를 기다려야 한다.
+    채널(Discord/Slack/Telegram)을 바꿀 때마다 재사용한다.
+    """
+    _require_admin(request)
+    sent = await notify(
+        "\u2705 얼마니 알림 테스트입니다.\n"
+        "이 메시지가 보이면 장애·데이터 이상 알림이 정상 동작합니다.",
+        key="test",
+        force=True,
+    )
+    if not sent:
+        return {
+            "status": "not_sent",
+            "message": "ALERT_WEBHOOK_URL이 비어 있거나 전송에 실패했습니다. 서버 로그를 확인하세요.",
+        }
+    return {"status": "ok", "message": "알림을 보냈습니다. 메신저를 확인하세요."}
 
 
 @app.post("/admin/backfill")

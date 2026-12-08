@@ -194,3 +194,36 @@ def get_data_health(db: Session) -> dict:
         "stale_count": row.stale,
         "fresh_ratio": round(row.fresh / row.total, 3) if row.total else 0.0,
     }
+
+
+# 전국 평균이 지역 데이터보다 이만큼 뒤처지면 소스 쪽 이상으로 본다.
+# 2026-12 실측: 평소 전국은 지역보다 0~2일 뒤처진다. 12-01에 멈췄을 때 8일까지 벌어졌다.
+NATIONAL_LAG_ALERT_DAYS = 5
+
+
+def is_national_stalled(
+    national_latest, regional_latest, threshold: int = NATIONAL_LAG_ALERT_DAYS
+) -> bool:
+    """전국 평균이 지역 데이터보다 과하게 뒤처졌는가 (순수 함수).
+
+    공공데이터포털은 전국 평균(`recent/price`)과 지역별(`perDay/price`)을 다른
+    엔드포인트로 준다. 2026-12-01 이후 지역은 매일 들어오는데 전국만 8일째
+    멈춘 적이 있다. 홈 기본값이 전국 평균이라 사용자에게는 일주일 전 가격이
+    보였는데, 수집은 "성공"으로 기록돼 아무도 눈치채지 못했다.
+
+    둘 중 하나라도 없으면 판단하지 않는다 — 데이터가 아예 없는 건 다른 문제다.
+    """
+    if national_latest is None or regional_latest is None:
+        return False
+    return (regional_latest - national_latest).days >= threshold
+
+
+def national_lag_dates(db: Session) -> tuple[object, object]:
+    """(전국 최신 조사일, 지역 최신 조사일). 없으면 None."""
+    national = db.execute(
+        text("select max(recorded_date) from price_history where region_code = ''")
+    ).scalar()
+    regional = db.execute(
+        text("select max(recorded_date) from price_history where region_code <> ''")
+    ).scalar()
+    return national, regional
