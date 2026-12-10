@@ -200,30 +200,52 @@ def get_data_health(db: Session) -> dict:
 # 2026-12 실측: 평소 전국은 지역보다 0~2일 뒤처진다. 12-01에 멈췄을 때 8일까지 벌어졌다.
 NATIONAL_LAG_ALERT_DAYS = 5
 
+# 이 비율 이상의 품목이 뒤처지면 소스 쪽 정지로 본다. 2026-12 사례에서는
+# 67종 중 49종(73%)이 12-01에 멈췄고, 축산 11종만 매일 들어왔다.
+NATIONAL_LAG_MIN_RATIO = 0.3
+
 
 def is_national_stalled(
-    national_latest, regional_latest, threshold: int = NATIONAL_LAG_ALERT_DAYS
+    lagging: int, comparable: int, min_ratio: float = NATIONAL_LAG_MIN_RATIO
 ) -> bool:
-    """전국 평균이 지역 데이터보다 과하게 뒤처졌는가 (순수 함수).
+    """전국 평균이 멈춘 품목이 과반 가까이 되는가 (순수 함수).
 
-    공공데이터포털은 전국 평균(`recent/price`)과 지역별(`perDay/price`)을 다른
-    엔드포인트로 준다. 2026-12-01 이후 지역은 매일 들어오는데 전국만 8일째
-    멈춘 적이 있다. 홈 기본값이 전국 평균이라 사용자에게는 일주일 전 가격이
-    보였는데, 수집은 "성공"으로 기록돼 아무도 눈치채지 못했다.
+    **품목별로 비교해야 한다.** 처음엔 전체 max(전국) vs max(지역)으로 쟀는데,
+    축산 11종이 매일 전국 데이터를 받아서 max가 늘 최신이었다. 12-01에 멈춘
+    49종이 계산에 아예 안 잡혀 감지기가 조용히 아무 일도 하지 않았다.
+    헤더 라벨에서 max 대신 최빈값을 쓴 것과 같은 함정이다.
 
-    둘 중 하나라도 없으면 판단하지 않는다 — 데이터가 아예 없는 건 다른 문제다.
+    비교 가능한 품목(전국·지역 둘 다 있는 품목)이 없으면 판단하지 않는다.
     """
-    if national_latest is None or regional_latest is None:
+    if comparable <= 0:
         return False
-    return (regional_latest - national_latest).days >= threshold
+    return lagging / comparable >= min_ratio
 
 
-def national_lag_dates(db: Session) -> tuple[object, object]:
-    """(전국 최신 조사일, 지역 최신 조사일). 없으면 None."""
-    national = db.execute(
-        text("select max(recorded_date) from price_history where region_code = ''")
-    ).scalar()
-    regional = db.execute(
-        text("select max(recorded_date) from price_history where region_code <> ''")
-    ).scalar()
-    return national, regional
+def national_lag_stats(
+    db: Session, threshold: int = NATIONAL_LAG_ALERT_DAYS
+) -> tuple[int, int, int]:
+    """(뒤처진 품목 수, 비교 가능한 품목 수, 최대 지연일).
+
+    품목마다 자기 전국 최신일과 자기 지역 최신일을 비교한다.
+    """
+    row = db.execute(
+        text("""
+            with per_item as (
+                select item_id,
+                       max(recorded_date) filter (where region_code = '')  as nat,
+                       max(recorded_date) filter (where region_code <> '') as reg
+                  from price_history
+                 group by item_id
+            )
+            select
+                count(*) filter (where nat is not null and reg is not null
+                                   and (reg - nat) >= :days)        as lagging,
+                count(*) filter (where nat is not null and reg is not null) as comparable,
+                coalesce(max((reg - nat)) filter (where nat is not null
+                                              and reg is not null), 0)  as max_lag
+              from per_item
+        """),
+        {"days": threshold},
+    ).one()
+    return int(row[0]), int(row[1]), int(row[2])

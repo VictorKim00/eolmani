@@ -30,7 +30,7 @@ from app.services.collection_health import (
     last_success_at,
     start_run,
     is_national_stalled,
-    national_lag_dates,
+    national_lag_stats,
 )
 from app.services.freshness import KST, today_kst
 from app.services.price_cache import invalidate as invalidate_price_cache
@@ -469,16 +469,16 @@ async def collect_prices(trigger: str = "schedule") -> None:
                 )
 
             # 전국 평균만 멈추는 경우: 수집은 성공인데 홈 기본값이 일주일 전 가격이 된다.
-            nat_date, reg_date = national_lag_dates(db)
-            if is_national_stalled(nat_date, reg_date):
-                lag = (reg_date - nat_date).days
+            lagging, comparable, max_lag = national_lag_stats(db)
+            if is_national_stalled(lagging, comparable):
                 logger.warning(
-                    f"[전국 평균 정지] 전국 {nat_date} vs 지역 {reg_date} — {lag}일 차이"
+                    f"[전국 평균 정지] {lagging}/{comparable}종이 지역보다 뒤처짐 "
+                    f"(최대 {max_lag}일)"
                 )
                 await notify(
-                    f"📉 얼마니 전국 평균이 {lag}일째 갱신되지 않습니다.\n"
-                    f"전국 {nat_date} · 지역 {reg_date}\n"
-                    f"지역 데이터는 들어오는데 전국 평균(recent/price)만 멈춘 상태입니다. "
+                    f"📉 얼마니 전국 평균이 멈춘 것 같습니다.\n"
+                    f"{comparable}종 중 {lagging}종이 지역 데이터보다 뒤처짐 (최대 {max_lag}일)\n"
+                    f"지역은 들어오는데 전국 평균(recent/price)만 안 들어오는 상태입니다. "
                     f"홈 기본값이 전국 평균이라 사용자에게 오래된 가격이 보입니다.",
                     key="national_lag",
                 )

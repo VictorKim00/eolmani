@@ -4,13 +4,10 @@
 정작 중요한 알림이 조용히 삼켜지는 구조라 종류별로 분리했다.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from app.services.alerts import ALERT_COOLDOWN, should_send
-from app.services.collection_health import (
-    NATIONAL_LAG_ALERT_DAYS,
-    is_national_stalled,
-)
+from app.services.collection_health import is_national_stalled
 
 NOW = datetime(2026, 12, 9, 12, 0)
 
@@ -31,28 +28,32 @@ def test_after_cooldown_sends_again() -> None:
 
 # ── 전국 평균 정지 ────────────────────────────────────────────────
 
-def test_normal_lag_is_not_stalled() -> None:
-    """평소 전국은 지역보다 0~2일 뒤처진다 — 정상이다."""
-    assert is_national_stalled(date(2026, 12, 5), date(2026, 12, 7)) is False
+def test_few_lagging_items_is_not_stalled() -> None:
+    """품목 몇 개가 비시즌으로 뒤처지는 건 정상이다."""
+    assert is_national_stalled(lagging=3, comparable=60) is False
 
 
-def test_long_lag_is_stalled() -> None:
-    """2026-12-01에 전국만 멈추고 지역은 12-07까지 들어온 실제 상황."""
-    assert is_national_stalled(date(2026, 12, 1), date(2026, 12, 7)) is True
+def test_majority_lagging_is_stalled() -> None:
+    """2026-12 실제 상황: 67종 중 49종이 12-01에 멈췄다."""
+    assert is_national_stalled(lagging=49, comparable=60) is True
 
 
-def test_threshold_boundary() -> None:
-    base = date(2026, 12, 1)
-    assert is_national_stalled(base, base + timedelta(days=NATIONAL_LAG_ALERT_DAYS)) is True
-    assert is_national_stalled(base, base + timedelta(days=NATIONAL_LAG_ALERT_DAYS - 1)) is False
+def test_ratio_boundary() -> None:
+    assert is_national_stalled(lagging=30, comparable=100, min_ratio=0.3) is True
+    assert is_national_stalled(lagging=29, comparable=100, min_ratio=0.3) is False
 
 
-def test_missing_dates_are_not_judged() -> None:
-    """데이터가 아예 없는 건 다른 문제다 — 여기서 판단하지 않는다."""
-    assert is_national_stalled(None, date(2026, 12, 7)) is False
-    assert is_national_stalled(date(2026, 12, 1), None) is False
-    assert is_national_stalled(None, None) is False
+def test_no_comparable_items_is_not_judged() -> None:
+    """비교할 게 없으면 판단하지 않는다 — 데이터 없음은 다른 문제다."""
+    assert is_national_stalled(lagging=0, comparable=0) is False
 
 
-def test_national_ahead_of_regional_is_not_stalled() -> None:
-    assert is_national_stalled(date(2026, 12, 7), date(2026, 12, 1)) is False
+def test_max_based_check_would_have_missed_it() -> None:
+    """회귀 방지: 축산 11종이 매일 들어와 전체 max는 늘 최신이었다.
+
+    처음 구현이 max(전국) vs max(지역)이라 49종이 멈춰도 0일 차이로 보였고,
+    감지기가 조용히 아무 일도 하지 않았다. 품목별 비교라야 잡힌다.
+    """
+    daily_items, stalled_items = 11, 49
+    comparable = daily_items + stalled_items
+    assert is_national_stalled(lagging=stalled_items, comparable=comparable) is True
