@@ -325,6 +325,7 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
             "category_cards": category_cards,
             "category_counts": category_counts,
             "off_season_items": off_season_items,
+            "estimate_count": sum(1 for i in data.items if i.price_source == "chain_estimate"),
             "category_emoji": CATEGORY_EMOJI,
             "unit_divisor": UNIT_DIVISOR,
             "total_count": data.count,

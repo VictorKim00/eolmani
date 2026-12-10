@@ -35,6 +35,11 @@ from app.services.collection_health import (
 from app.services.freshness import KST, today_kst
 from app.services.heartbeat import ping as heartbeat_ping
 from app.services.price_cache import invalidate as invalidate_price_cache
+from app.services.price_service import (
+    CHAIN_ERROR_ALERT_PCT,
+    chain_estimate_accuracy,
+    is_chain_estimate_broken,
+)
 from app.services.kamis_client import (
     _parse_price,
     fetch_per_day,
@@ -483,6 +488,24 @@ async def collect_prices(trigger: str = "schedule") -> None:
                     f"홈 기본값이 전국 평균이라 사용자에게 오래된 가격이 보입니다.",
                     key="national_lag",
                 )
+
+            # 연쇄 추정 채점 — 공식값이 들어온 구간에서 "우리라면 뭐라고 했을까"를
+            # 대조한다. 추정은 조용히 틀리기 시작할 수 있어서 채점이 필요하다.
+            errors = chain_estimate_accuracy(db)
+            if errors:
+                bad = [f"{c} {e:.0f}%" for c, e in errors if e > CHAIN_ERROR_ALERT_PCT]
+                logger.info(
+                    f"[연쇄 추정 채점] {len(errors)}종 · 5% 초과 {len(bad)}종"
+                    + (f" — {', '.join(bad[:8])}" if bad else "")
+                )
+                if is_chain_estimate_broken(errors):
+                    await notify(
+                        f"🧮 얼마니 전국 평균 추정이 맞지 않습니다.\n"
+                        f"{len(errors)}종 중 {len(bad)}종이 5% 넘게 빗나갔습니다.\n"
+                        f"{', '.join(bad[:8])}\n"
+                        f"지역 구성이나 전국 산출 방식이 바뀌었을 수 있습니다.",
+                        key="chain_error",
+                    )
 
             logger.info(f"[수집 완료] {today} — total {national + regional}건")
             finish_run(run_id, ok=True, national=national, regional=regional)

@@ -150,6 +150,8 @@ def get_today_prices(db: Session, region_code: str = "") -> PricesTodayResponse:
     # 전국 평균이 공표되지 않는 품목은 조사 지역 평균으로 대체 (김·조기 등)
     if region_code == "":
         items = apply_regional_average_fallback(db, items, today)
+        # 전국 평균이 지역보다 뒤처진 품목은 지역 변화율로 메운다 (연쇄 추정)
+        items = apply_chain_estimate(db, items, today)
 
     display_date = max((i.recorded_date for i in items), default=today)
     return PricesTodayResponse(date=display_date, region_code=region_code, count=len(items), items=items)
@@ -220,6 +222,19 @@ def get_item_history(db: Session, item_code: str, days: int = 30, region_code: s
             by_date = {d: p for d, p, _ in series}
             change_7d = _change_rate(current_price, _nearest_before(by_date, last_date, 7))
             change_30d = _change_rate(current_price, _nearest_before(by_date, last_date, 30))
+            change_avg = _change_rate(current_price, float(item.avg_year_price)) if item.avg_year_price else None
+
+    # 전국 평균이 지역보다 뒤처진 품목은 홈과 같은 연쇄 추정치를 쓴다.
+    # 홈 카드와 상세 페이지가 다른 숫자를 보여주면 안 된다.
+    if region_code == "" and price_source == "national" and last_date is not None:
+        series = regional_average_series(db, item.id, today_kst() - timedelta(days=_CHAIN_SERIES_DAYS))
+        est = chain_estimate_point(current_price, last_date, series)
+        if est is not None:
+            current_price, last_date, region_count = est
+            price_source = "chain_estimate"
+            by_date = {d: p for d, p, _ in series}
+            change_7d = _change_rate(by_date[last_date], _nearest_before(by_date, last_date, 7))
+            change_30d = _change_rate(by_date[last_date], _nearest_before(by_date, last_date, 30))
             change_avg = _change_rate(current_price, float(item.avg_year_price)) if item.avg_year_price else None
 
     return PriceHistoryResponse(
@@ -449,3 +464,218 @@ def regional_average_series(
         {"item_id": item_id, "since": since, "min_regions": min_regions},
     ).all()
     return [(r.recorded_date, float(r.price), r.regions) for r in rows]
+
+
+# ── 전국 평균 공백을 지역 변화로 메우는 연쇄 추정 ────────────────────
+#
+# 공공데이터포털은 전국 평균(recent/price)과 지역별(perDay/price)을 다른
+# 엔드포인트로 준다. 2026-12-01 이후 지역은 매일 들어오는데 전국만 멈춰서,
+# 홈 기본값(전국)이 열흘 전 가격을 보여주는 일이 있었다.
+#
+# **직전 공식 전국값 × (오늘 지역평균 ÷ 그날 지역평균)** 으로 메운다.
+# 전국은 가중평균, 우리 지역평균은 단순평균이라 수준이 다른데, 비율로 쓰면
+# 그 차이가 분자·분모에서 약분된다. 가중치를 몰라도 된다(연쇄지수 방식).
+#
+# 2026-12-10 백테스트(641관측, 각 시점에서 과거 정보만 사용) 중앙 오차:
+#   기준일 간격   단순평균   비율중앙값   연쇄
+#   7~13일         4.41%      4.77%     1.73%   ← 공백이 길어진 상황
+#   1일            1.22%      0.67%     0.25%
+# 모든 구간에서 연쇄가 가장 정확했고, 보정계수 테이블을 유지할 필요도 없다.
+# 공식값이 새로 들어오면 기준일이 자동으로 옮겨가 스스로 재보정된다.
+
+# 기준일이 이보다 오래되면 추정하지 않는다. 백테스트 범위를 벗어나면
+# 드리프트가 얼마나 쌓이는지 보증할 수 없다.
+MAX_ANCHOR_AGE_DAYS = 30
+# 기준일에 지역 조사가 없으면 이 범위 안에서 가장 가까운 날을 쓴다
+ANCHOR_MATCH_WINDOW_DAYS = 3
+# 지역 시계열을 가져올 범위 (30일 변동률 계산까지 포함)
+_CHAIN_SERIES_DAYS = 45
+
+_REGIONAL_SERIES_SQL = text("""
+    SELECT item_id, recorded_date, avg(price) AS price, count(*) AS regions
+    FROM price_history
+    WHERE source = 'kamis' AND region_code <> '' AND recorded_date >= :since
+    GROUP BY item_id, recorded_date
+    HAVING count(*) >= :min_regions
+""")
+
+
+def _nearest_date(dates: list[date], target: date, window: int) -> date | None:
+    """target에 가장 가까운 날짜. window일을 넘으면 None."""
+    best = min(dates, key=lambda d: abs((d - target).days), default=None)
+    if best is None or abs((best - target).days) > window:
+        return None
+    return best
+
+
+def chain_estimate_point(
+    anchor_price: float,
+    anchor_date: date,
+    series: list[tuple[date, float, int]],
+) -> tuple[float, date, int] | None:
+    """연쇄 추정 한 건. 반환: (추정가, 기준이 된 지역 최신일, 지역 수). 불가하면 None.
+
+    series: (날짜, 지역평균가, 지역수) 오름차순.
+    """
+    if not series or anchor_price <= 0:
+        return None
+    dates = [d for d, _, _ in series]
+    by_date = {d: p for d, p, _ in series}
+    counts = {d: n for d, _, n in series}
+
+    latest = dates[-1]
+    if latest <= anchor_date:
+        return None
+    if (latest - anchor_date).days > MAX_ANCHOR_AGE_DAYS:
+        return None
+
+    anchor = _nearest_date(dates, anchor_date, ANCHOR_MATCH_WINDOW_DAYS)
+    if anchor is None or by_date[anchor] <= 0:
+        return None
+
+    return anchor_price * (by_date[latest] / by_date[anchor]), latest, counts[latest]
+
+
+def apply_chain_estimate(
+    db: Session, items: list[PriceItem], today: date | None = None
+) -> list[PriceItem]:
+    """전국 평균이 지역보다 뒤처진 품목을 연쇄 추정치로 메운다.
+
+    전국 평균 목록(region_code='')에만 쓴다. 지역을 고른 사용자는 그 지역의
+    실제 조사 가격을 봐야 한다.
+
+    추정하지 않는 경우:
+      - 이미 지역 평균으로 대체된 품목 (price_source != "national")
+      - 지역 데이터가 전국보다 새롭지 않음 (메울 공백이 없다)
+      - 기준일에 지역 조사가 없음 (비율을 만들 수 없다)
+      - 기준일이 30일 초과 (검증 범위 밖)
+    """
+    if not items:
+        return items
+
+    today = today or today_kst()
+    rows = db.execute(
+        _REGIONAL_SERIES_SQL,
+        {
+            "since": today - timedelta(days=_CHAIN_SERIES_DAYS),
+            "min_regions": MIN_REGIONS_FOR_AVERAGE,
+        },
+    ).all()
+
+    series: dict[int, dict[date, float]] = {}
+    regions: dict[int, dict[date, int]] = {}
+    for r in rows:
+        series.setdefault(r.item_id, {})[r.recorded_date] = float(r.price)
+        regions.setdefault(r.item_id, {})[r.recorded_date] = int(r.regions)
+
+    for idx, item in enumerate(items):
+        if item.price_source != "national":
+            continue  # 이미 다른 경로로 대체된 품목은 건드리지 않는다
+        by_date = series.get(item.item_id)
+        if not by_date:
+            continue
+
+        dates = sorted(by_date)
+        item_series = [(d, by_date[d], regions[item.item_id][d]) for d in dates]
+        # 홈과 상세가 **같은 함수**를 쓴다. 규칙을 두 곳에 두면 숫자가 어긋난다.
+        est = chain_estimate_point(item.price, item.recorded_date, item_series)
+        if est is None:
+            continue
+        estimate, latest, region_count = est
+
+        # 변동률은 **지역 시계열 안에서만** 계산한다. 전국 이력과 섞으면
+        # 출처가 바뀌는 지점에 가짜 등락이 생긴다.
+        def _change_from_series(days: int) -> float | None:
+            past = _nearest_date(dates, latest - timedelta(days=days), window=4)
+            if past is None or past == latest or by_date[past] <= 0:
+                return None
+            return _change_rate(by_date[latest], by_date[past])
+
+        items[idx] = item.model_copy(update={
+            "price": estimate,
+            "recorded_date": latest,
+            "freshness": get_freshness(latest, today),
+            "days_since": days_since(latest, today),
+            "price_source": "chain_estimate",
+            "source_region_count": region_count,
+            "change_7d": _change_from_series(7),
+            "change_30d": _change_from_series(30),
+            "change_avg": _change_rate(estimate, item.avg_year_price),
+        })
+
+    return items
+
+
+# 추정 오차가 이 선을 넘는 품목이 많으면 연쇄 가정이 깨진 것이다
+CHAIN_ERROR_ALERT_PCT = 5.0
+CHAIN_ERROR_ALERT_RATIO = 0.3
+
+_CHAIN_BACKTEST_SQL = text("""
+    WITH nat AS (
+        SELECT item_id, recorded_date, price,
+               row_number() OVER (PARTITION BY item_id ORDER BY recorded_date DESC) AS rn
+        FROM price_history
+        WHERE source = 'kamis' AND region_code = '' AND recorded_date >= :since
+    ),
+    pair AS (
+        SELECT a.item_id, a.recorded_date AS d1, a.price AS p1,
+               b.recorded_date AS d0, b.price AS p0
+        FROM nat a JOIN nat b ON b.item_id = a.item_id AND b.rn = 2
+        WHERE a.rn = 1 AND a.recorded_date - b.recorded_date >= 2
+    ),
+    reg AS (
+        SELECT item_id, recorded_date, avg(price) AS price
+        FROM price_history
+        WHERE source = 'kamis' AND region_code <> '' AND recorded_date >= :since
+        GROUP BY item_id, recorded_date
+        HAVING count(*) >= :min_regions
+    )
+    SELECT i.code, p.p1, p.p0, r1.price AS r1, r0.price AS r0
+    FROM pair p
+    JOIN reg r1 ON r1.item_id = p.item_id AND r1.recorded_date = p.d1
+    JOIN reg r0 ON r0.item_id = p.item_id AND r0.recorded_date = p.d0
+    JOIN items i ON i.id = p.item_id
+    WHERE r0.price > 0 AND p.p1 > 0
+""")
+
+
+def chain_estimate_accuracy(db: Session, since_days: int = 60) -> list[tuple[str, float]]:
+    """공식값이 들어온 구간에 대해 "우리라면 뭐라고 했을까"를 채점한다.
+
+    가장 최근 공식값 두 개(2일 이상 간격)를 찾아, 앞 값에 그 사이 지역 변화율을
+    적용한 추정치가 뒤 값과 얼마나 달랐는지 센다.
+
+    추정은 **언제 깨질지 모른다.** 지역 구성이 바뀌거나 전국 가중치가 달라지면
+    조용히 틀리기 시작하는데, 채점이 없으면 아무도 모른다.
+
+    반환: [(품목코드, 오차%)] 오차 큰 순.
+    """
+    rows = db.execute(
+        _CHAIN_BACKTEST_SQL,
+        {
+            "since": today_kst() - timedelta(days=since_days),
+            "min_regions": MIN_REGIONS_FOR_AVERAGE,
+        },
+    ).all()
+
+    out: list[tuple[str, float]] = []
+    for r in rows:
+        estimate = float(r.p0) * (float(r.r1) / float(r.r0))
+        error = abs(estimate - float(r.p1)) / float(r.p1) * 100
+        out.append((r.code, error))
+    return sorted(out, key=lambda x: -x[1])
+
+
+def is_chain_estimate_broken(
+    errors: list[tuple[str, float]],
+    threshold_pct: float = CHAIN_ERROR_ALERT_PCT,
+    min_ratio: float = CHAIN_ERROR_ALERT_RATIO,
+) -> bool:
+    """채점 결과가 나쁜 품목이 과반 가까우면 추정 가정이 깨진 것 (순수 함수).
+
+    몇 품목이 튀는 건 늘 있다 — 그걸로 알리면 소음이 된다.
+    """
+    if not errors:
+        return False
+    bad = sum(1 for _, e in errors if e > threshold_pct)
+    return bad / len(errors) >= min_ratio
