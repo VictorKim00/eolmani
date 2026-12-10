@@ -33,6 +33,7 @@ from app.services.collection_health import (
     national_lag_stats,
 )
 from app.services.freshness import KST, today_kst
+from app.services.heartbeat import ping as heartbeat_ping
 from app.services.price_cache import invalidate as invalidate_price_cache
 from app.services.kamis_client import (
     _parse_price,
@@ -486,11 +487,15 @@ async def collect_prices(trigger: str = "schedule") -> None:
             logger.info(f"[수집 완료] {today} — total {national + regional}건")
             finish_run(run_id, ok=True, national=national, regional=regional)
             invalidate_price_cache()
+            # 바깥 감시에 "살아 있다" 신호. 이게 끊기면 Healthchecks가 알려준다 —
+            # 컨테이너가 죽어 우리 알림이 나갈 수 없는 상황을 잡는 유일한 경로다.
+            await heartbeat_ping()
 
         except Exception as e:
             logger.error(f"[수집 오류] {e}", exc_info=True)
             db.rollback()
             finish_run(run_id, ok=False, national=national, regional=regional, error=repr(e))
+            await heartbeat_ping("/fail")
         finally:
             db.close()
 

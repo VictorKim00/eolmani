@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     # 수집 자동 복구가 36시간 넘게 실패할 때만 호출하는 webhook (Discord/Slack).
     # 비어 있으면 알림 없이 로그만 남긴다.
     alert_webhook_url: str = ""
+    # Healthchecks.io 핑 URL. 수집 성공/실패를 바깥에 알려 앱이 죽어도 감시가 된다.
+    healthcheck_ping_url: str = ""
 
     @property
     def sqlalchemy_database_url(self) -> str:
