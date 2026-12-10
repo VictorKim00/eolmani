@@ -70,7 +70,6 @@
 
   // ── 홈 장바구니 섹션 ───────────────────────────────────────
   function card(it) {
-    var s = SIGNAL[it.signal] || UNKNOWN;
     var stale = it.freshness === 'stale';
     // 연쇄 추정은 소수점을 만든다(4838.54...). 반올림하지 않으면 "4,838.541원"이 보인다.
     var price = it.price != null
@@ -88,10 +87,9 @@
     }
     return (
       '<a href="/items/' + it.code + '" class="flex items-center justify-between gap-2 px-4 py-3 hover:bg-gray-50 transition-colors">' +
-        '<div class="min-w-0 flex items-center gap-2">' +
-          '<span>' + s.emoji + '</span>' +
+        // 신호 이모지는 그룹 머리말이 이미 말한다. 행마다 반복하면 소음이다.
+        '<div class="min-w-0">' +
           '<span class="font-semibold text-gray-800 text-sm truncate">' + it.name + '</span>' +
-          '<span class="text-[11px] text-gray-400 shrink-0">' + s.label + '</span>' +
         '</div>' +
         '<div class="text-right shrink-0">' +
           '<div class="text-sm font-bold text-gray-800">' + price +
@@ -114,6 +112,39 @@
         '<div class="flex flex-wrap gap-1.5">' + chips + '</div>' +
       '</div>'
     );
+  }
+
+  /**
+   * 신호별로 묶어서 보여준다.
+   *
+   * 정렬만 하면 "뭘 사고 뭘 미룰지"가 한눈에 안 들어온다. 장바구니의 목적은
+   * 가격 나열이 아니라 **오늘의 결정**이라, 머리말로 행동을 먼저 말한다.
+   * 비어 있는 그룹은 쓰지 않는다 — 3개 담았는데 머리말이 4개면 소음이다.
+   */
+  function groupedHtml(items) {
+    var order = ['green', 'yellow', 'red', 'unknown'];
+    var buckets = { green: [], yellow: [], red: [], unknown: [] };
+    items.forEach(function (it) {
+      (buckets[it.signal] ? buckets[it.signal] : buckets.unknown).push(it);
+    });
+
+    var heads = {
+      green:   '🟢 지금 사세요',
+      yellow:  '🟡 괜찮은 가격',
+      red:     '🔴 기다려도 돼요',
+      unknown: '⚠ 판단 불가 (오래된 가격)',
+    };
+
+    return order.filter(function (k) { return buckets[k].length; }).map(function (k) {
+      return (
+        '<div class="border-b border-gray-100 last:border-b-0">' +
+          '<p class="px-4 pt-3 pb-1 text-[11px] font-semibold text-gray-500">' +
+            heads[k] + ' <span class="text-gray-300 font-normal">' + buckets[k].length + '</span>' +
+          '</p>' +
+          '<div class="divide-y divide-gray-50">' + buckets[k].map(card).join('') + '</div>' +
+        '</div>'
+      );
+    }).join('');
   }
 
   function render() {
@@ -155,12 +186,7 @@
           body.innerHTML = '<p class="px-4 py-4 text-sm text-gray-400">담은 품목의 가격을 불러오지 못했어요.</p>';
           return;
         }
-        items.sort(function (a, b) {
-          var oa = (SIGNAL[a.signal] || UNKNOWN).order;
-          var ob = (SIGNAL[b.signal] || UNKNOWN).order;
-          return oa - ob;
-        });
-        body.innerHTML = '<div class="divide-y divide-gray-50">' + items.map(card).join('') + '</div>';
+        body.innerHTML = groupedHtml(items);
         track('view_basket', { count: items.length });
       })
       .catch(function () {
