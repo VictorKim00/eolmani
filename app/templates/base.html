@@ -151,25 +151,43 @@
       const sel = document.getElementById('region-selector');
       if (!sel) return;
 
+      // localStorage는 사생활 보호 모드·차단 환경에서 **읽기만 해도 throw**한다.
+      // 감싸지 않으면 아래 addEventListener까지 못 가서 지역 선택기가 통째로 죽는다.
+      const store = {
+        get() { try { return localStorage.getItem(KEY) ?? ''; } catch (e) { return ''; } },
+        set(v) { try { localStorage.setItem(KEY, v); } catch (e) { /* 저장 못 해도 선택은 동작해야 한다 */ } },
+      };
+
       const url = new URL(window.location.href);
       const urlRegion = url.searchParams.get('region') ?? '';
-      const stored = localStorage.getItem(KEY) ?? '';
 
-      // URL에 ?region= 없고 저장값이 있으면 한 번만 redirect
-      if (!url.searchParams.has('region') && stored !== '') {
-        url.searchParams.set('region', stored);
-        window.location.replace(url.toString());
-        return;
+      // 경로에 지역이 박힌 페이지(/items/{code}/{slug})는 그 지역이 주인공이다.
+      // 저장된 다른 지역을 쿼리로 붙이면 "서울 페이지인데 ?region=부산"이 된다.
+      const regionLocked = {{ 'true' if region_locked is defined and region_locked else 'false' }};
+
+      if (!regionLocked && !url.searchParams.has('region')) {
+        const stored = store.get();
+        if (stored !== '') {
+          url.searchParams.set('region', stored);
+          window.location.replace(url.toString());
+          return;
+        }
       }
-      // 현재 URL 지역을 localStorage에 동기화
-      localStorage.setItem(KEY, urlRegion);
+      if (!regionLocked) store.set(urlRegion);
 
       sel.addEventListener('change', () => {
         const next = sel.value;
         if (window.trackEvent) {
           window.trackEvent('set_region', { region_code: next || 'nationwide' });
         }
-        localStorage.setItem(KEY, next);
+        store.set(next);
+        // 지역 페이지에서 지역을 바꾸면 그 지역의 같은 품목 페이지로 보낸다
+        const slug = regionLocked ? (window.__REGION_SLUGS__ || {})[next] : null;
+        if (regionLocked) {
+          const code = window.__ITEM_CODE__;
+          window.location.href = slug ? `/items/${code}/${slug}` : `/items/${code}`;
+          return;
+        }
         const u = new URL(window.location.href);
         if (next === '') u.searchParams.delete('region');
         else u.searchParams.set('region', next);

@@ -10,6 +10,13 @@
 {# 색인은 단계적으로 연다. 아직 안 연 지역은 열리되 검색에는 안 올린다 #}
 {% block robots %}{% if not indexable %}<meta name="robots" content="noindex, follow" />{% endif %}{% endblock %}
 
+{% block head_scripts %}
+<script>
+  window.__ITEM_CODE__ = {{ history.item_code | tojson }};
+  window.__REGION_SLUGS__ = {{ region_slug_map | tojson }};
+</script>
+{% endblock %}
+
 {% block content %}
 <nav class="text-xs text-gray-400 mb-3">
   <a href="/" class="hover:text-gray-600">홈</a> ›
