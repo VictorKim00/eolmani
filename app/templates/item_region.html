@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+
+{% block title %}{{ region_label }} {{ history.item_name }} 가격 — 오늘 시세와 전국 비교 | 얼마니{% endblock %}
+{% block meta_description %}{{ region_label }} {{ history.item_name }} 가격은 {{ "{:,.0f}".format(history.current_price) }}원({{ history.unit }}). {% if vs_national is not none %}전국 평균보다 {{ "%.1f"|format(vs_national|abs) }}% {% if vs_national > 0 %}비쌉니다{% else %}저렴합니다{% endif %}. {% endif %}{% if rank %}조사된 {{ total_cities }}개 도시 중 {{ rank }}번째로 싼 가격입니다. {% endif %}공공데이터포털 조사 기준.{% endblock %}
+{% block canonical_path %}/items/{{ history.item_code }}/{{ region_slug }}{% endblock %}
+{% block og_title %}{{ region_label }} {{ history.item_name }} 가격 — 얼마니{% endblock %}
+{% block og_path %}/items/{{ history.item_code }}/{{ region_slug }}{% endblock %}
+{% block twitter_title %}{{ region_label }} {{ history.item_name }} 가격{% endblock %}
+
+{# 색인은 단계적으로 연다. 아직 안 연 지역은 열리되 검색에는 안 올린다 #}
+{% block robots %}{% if not indexable %}<meta name="robots" content="noindex, follow" />{% endif %}{% endblock %}
+
+{% block content %}
+<nav class="text-xs text-gray-400 mb-3">
+  <a href="/" class="hover:text-gray-600">홈</a> ›
+  <a href="/items/{{ history.item_code }}" class="hover:text-gray-600">{{ history.item_name }}</a> ›
+  <span class="text-gray-500">{{ region_label }}</span>
+</nav>
+
+<h1 class="text-xl font-bold text-gray-800 mb-1">{{ region_label }} {{ history.item_name }} 가격</h1>
+<p class="text-xs text-gray-400 mb-4">{{ today }} · 공공데이터포털 조사 기준</p>
+
+<section class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 mb-6">
+  <div class="flex items-end justify-between gap-3 flex-wrap">
+    <div>
+      <div class="flex items-center gap-2 mb-1">
+        <span class="text-xl">{{ signal_emoji[signal] }}</span>
+        <span class="text-sm font-semibold text-gray-700">{{ signal_label[signal] }}</span>
+      </div>
+      <p class="text-3xl font-bold text-gray-900">
+        {{ "{:,.0f}".format(history.current_price) }}<span class="text-base font-normal text-gray-400">원 / {{ history.unit }}</span>
+      </p>
+      <p class="text-xs text-gray-400 mt-1">마지막 조사 {{ history.last_date }}{% if history.days_since %} ({{ history.days_since }}일 전){% endif %}</p>
+    </div>
+    <div class="text-right text-xs space-y-1">
+      {% if history.change_7d is not none %}
+      <p class="{% if history.change_7d > 0 %}text-red-500{% else %}text-blue-500{% endif %}">7일 {{ "%+.1f"|format(history.change_7d) }}%</p>
+      {% endif %}
+      {% if history.change_30d is not none %}
+      <p class="{% if history.change_30d > 0 %}text-red-500{% else %}text-blue-500{% endif %}">30일 {{ "%+.1f"|format(history.change_30d) }}%</p>
+      {% endif %}
+      {% if history.change_avg is not none %}
+      <p class="text-gray-500">작년 이맘때 대비 {{ "%+.1f"|format(history.change_avg) }}%</p>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+{# 이 페이지에만 있는 정보. 지역마다 같은 내용을 찍어내면 중복 페이지가 된다 #}
+{% if rank and total_cities %}
+<section class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 mb-6">
+  <h2 class="text-sm font-bold text-gray-700 mb-2">{{ region_label }}은 전국에서 몇 번째로 쌀까?</h2>
+  <p class="text-sm text-gray-600">
+    조사된 <span class="font-semibold">{{ total_cities }}개 도시</span> 중
+    가격이 낮은 순으로 <span class="font-bold text-gray-900">{{ rank }}번째</span>입니다.
+  </p>
+  {% if vs_national is not none and regional_snapshot.national_price %}
+  <p class="text-sm mt-1 {% if vs_national > 0 %}text-red-600{% else %}text-blue-600{% endif %}">
+    전국 평균({{ "{:,.0f}".format(regional_snapshot.national_price) }}원)보다
+    <span class="font-bold">{{ "%.1f"|format(vs_national|abs) }}% {% if vs_national > 0 %}비쌉니다{% else %}저렴합니다{% endif %}</span>
+  </p>
+  {% endif %}
+  {% if cheaper_cities %}
+  <p class="text-xs text-gray-500 mt-2">
+    {{ region_label }}보다 싼 도시 {{ rank - 1 }}곳 중 가까운 순:
+    {% for c in cheaper_cities %}<a href="/items/{{ history.item_code }}/{{ region_slug_map[c.code] }}" class="text-gray-700 underline decoration-gray-300 hover:decoration-gray-600">{{ c.label }} {{ "{:,.0f}".format(c.price) }}원</a>{% if not loop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if chart_prices %}
+<section class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 mb-6">
+  <h2 class="text-sm font-bold text-gray-700 mb-3">{{ region_label }} {{ history.item_name }} 가격 추이</h2>
+  <canvas id="priceChart" height="160"></canvas>
+</section>
+{% endif %}
+
+{% if regional_snapshot and regional_snapshot.cities %}
+<section class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 mb-6 overflow-x-auto">
+  <h2 class="text-sm font-bold text-gray-700 mb-3">도시별 {{ history.item_name }} 가격</h2>
+  <table class="w-full text-sm">
+    <thead><tr class="text-xs text-gray-400 border-b border-gray-100">
+      <th class="text-left py-2 font-normal">도시</th>
+      <th class="text-right py-2 font-normal">가격</th>
+      <th class="text-right py-2 font-normal">조사일</th>
+    </tr></thead>
+    <tbody>
+      {% for c in regional_snapshot.cities %}
+      <tr class="border-b border-gray-50 {% if c.code == region_code %}bg-gray-50 font-semibold{% endif %}">
+        <td class="py-2">
+          {% if c.code == region_code %}{{ c.label }}
+          {% else %}<a href="/items/{{ history.item_code }}/{{ region_slug_map[c.code] }}" class="text-gray-700 hover:text-gray-900">{{ c.label }}</a>{% endif %}
+        </td>
+        <td class="py-2 text-right">{{ "{:,.0f}".format(c.price) }}원</td>
+        <td class="py-2 text-right text-xs text-gray-400">{{ c.recorded_date }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<p class="text-xs text-gray-400 mb-8">
+  <a href="/items/{{ history.item_code }}" class="underline decoration-gray-300 hover:decoration-gray-600">{{ history.item_name }} 전국 평균 가격 보기 →</a>
+</p>
+{% endblock %}
+
+{% block scripts %}
+{% if chart_prices %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+  new Chart(document.getElementById('priceChart'), {
+    type: 'line',
+    data: {
+      labels: {{ chart_labels | tojson }},
+      datasets: [{
+        data: {{ chart_prices | tojson }},
+        borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,.1)',
+        fill: true, tension: .3, pointRadius: 0, borderWidth: 2,
+      }]
+    },
+    options: {
+      responsive: true, plugins: { legend: { display: false } },
+      scales: { x: { ticks: { maxTicksLimit: 6, font: { size: 10 } } },
+                y: { ticks: { font: { size: 10 } } } }
+    }
+  });
+</script>
+{% endif %}
+{% endblock %}

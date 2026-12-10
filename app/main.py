@@ -34,7 +34,17 @@ from app.services.home_picks import (
 from app.services.price_cache import get_today_prices_cached
 from app.services.price_service import get_event_summary, get_item_history, get_regional_snapshot
 from app.services.price_stats_service import enrich_season_picks, get_month_vs_annual
-from app.services.regions import REGION_COORDS, REGION_GROUPS, REGION_LABEL, REGION_WEATHER_LABEL, REGIONS, normalize_region
+from app.services.regions import (
+    REGION_COORDS,
+    REGION_GROUPS,
+    REGION_LABEL,
+    REGION_SLUG,
+    REGION_WEATHER_LABEL,
+    REGIONS,
+    SEO_REGIONS,
+    SLUG_TO_REGION,
+    normalize_region,
+)
 from app.services.season_service import get_this_month_season
 from app.services.signal_service import SIGNAL_EMOJI, SIGNAL_LABEL, compute_signal, get_action
 from app.services.weather_client import WEEKDAY_KO, fetch_forecast
@@ -54,6 +64,9 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 _SIG_ORDER: dict[str | None, int] = {"green": 0, "yellow": 1, "red": 2, None: 3}
+
+# 지역 페이지를 sitemap에 넣을 때 요구하는 최신성. 오래된 조합은 넣지 않는다.
+SITEMAP_REGION_MAX_AGE_DAYS = 14
 
 CATEGORY_EMOJI: dict[str, str] = {
     "곡물": "🌾",
@@ -366,6 +379,79 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
 
 # 동기 DB 호출만 하므로 일부러 async def가 아니다 — FastAPI가 threadpool에서
 # 실행해 이벤트 루프를 막지 않는다.
+@app.get("/items/{item_code}/{region_slug}")
+def item_region_detail(
+    item_code: str, region_slug: str, request: Request, db: Session = Depends(get_db)
+):
+    """지역별 품목 페이지 — "서울 사과 가격" 같은 롱테일 검색용.
+
+    `/items/{code}?region=1101`은 canonical이 쿼리를 빼기 때문에 색인되지 않는다
+    (중복 방지). 검색에 걸리려면 고유 URL이 필요해서 경로로 분리했다.
+
+    **얇은 페이지 양산은 역효과다.** 그래서 두 가지를 지킨다.
+      - 그 지역에 그 품목 데이터가 아예 없으면 404
+      - 색인은 SEO_REGIONS에 있는 지역만. 나머지는 열리되 noindex
+    """
+    region_code = SLUG_TO_REGION.get(region_slug)
+    if region_code is None:
+        raise HTTPException(status_code=404, detail="지역을 찾을 수 없습니다")
+
+    history = get_item_history(db, item_code, days=180, region_code=region_code)
+    if history is None or not history.points:
+        raise HTTPException(status_code=404, detail="이 지역의 가격 데이터가 없습니다")
+
+    signal = compute_signal(
+        history.change_avg, history.change_30d, history.change_7d, history.freshness
+    )
+    snapshot = get_regional_snapshot(db, item_code)
+    region_label = REGION_LABEL.get(region_code, region_code)
+
+    # 이 지역이 전국에서 몇 번째로 싼가 — 이 페이지에만 있는 정보다.
+    # 지역마다 같은 내용을 찍어내면 구글이 중복으로 본다.
+    rank = total = None
+    vs_national = None
+    cheaper: list[dict] = []
+    if snapshot and snapshot.get("national_price"):
+        nat = float(snapshot["national_price"])
+        if nat > 0:
+            vs_national = (history.current_price - nat) / nat * 100
+    if snapshot and snapshot.get("cities"):
+        cities = snapshot["cities"]           # 가격 오름차순
+        total = len(cities)
+        for i, c in enumerate(cities, 1):
+            if c["code"] == region_code:
+                rank = i
+                cheaper = cities[: i - 1][-3:]
+                break
+
+    return templates.TemplateResponse(
+        request,
+        "item_region.html",
+        {
+            "history": history,
+            "signal": signal,
+            "signal_emoji": SIGNAL_EMOJI,
+            "signal_label": SIGNAL_LABEL,
+            "region_code": region_code,
+            "region_slug": region_slug,
+            "region_slug_map": REGION_SLUG,
+            "region_label": region_label,
+            "regional_snapshot": snapshot,
+            "rank": rank,
+            "vs_national": vs_national,
+            "total_cities": total,
+            "cheaper_cities": cheaper,
+            "chart_labels": [str(p.date) for p in history.points],
+            "chart_prices": [p.price for p in history.points],
+            "indexable": region_code in SEO_REGIONS,
+            "today": today_kst().strftime("%Y년 %m월 %d일"),
+            "google_site_verification": settings.google_site_verification,
+            "naver_site_verification": settings.naver_site_verification,
+            "google_analytics_id": settings.google_analytics_id,
+        },
+    )
+
+
 @app.get("/items/{item_code}")
 def item_detail(item_code: str, request: Request, region: str = "", db: Session = Depends(get_db)):
     region_code = normalize_region(region)
@@ -448,11 +534,39 @@ def robots_txt():
 
 @app.get("/sitemap.xml", response_class=PlainTextResponse)
 def sitemap_xml(db: Session = Depends(get_db)):
+    """품목 페이지 + 지역별 품목 페이지.
+
+    지역 페이지는 **데이터가 실제로 있는 조합만** 넣는다. 빈 페이지를 대량으로
+    올리면 색인 품질이 떨어져 전체가 손해다. 색인 대상 지역(SEO_REGIONS)도
+    단계적으로 넓힌다 — 한 번에 수백 개를 내면 "얇은 페이지 양산"으로 보인다.
+    """
     items = db.execute(select(ItemModel.code)).scalars().all()
     base = "https://www.eolmani.com"
     urls = [f"<url><loc>{base}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>"]
     for code in items:
         urls.append(f"<url><loc>{base}/items/{code}</loc><changefreq>daily</changefreq><priority>0.8</priority></url>")
+
+    # (품목, 지역) 중 최근 조사 데이터가 있는 조합
+    cutoff = today_kst() - timedelta(days=SITEMAP_REGION_MAX_AGE_DAYS)
+    pairs = db.execute(
+        text("""
+            SELECT DISTINCT i.code, p.region_code
+              FROM price_history p
+              JOIN items i ON i.id = p.item_id
+             WHERE p.region_code = ANY(:regions)
+               AND p.recorded_date >= :cutoff
+        """),
+        {"regions": SEO_REGIONS, "cutoff": cutoff},
+    ).all()
+    for code, region_code in pairs:
+        slug = REGION_SLUG.get(region_code)
+        if not slug:
+            continue
+        urls.append(
+            f"<url><loc>{base}/items/{code}/{slug}</loc>"
+            f"<changefreq>daily</changefreq><priority>0.6</priority></url>"
+        )
+
     body = "\n".join(urls)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

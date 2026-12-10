@@ -113,3 +113,25 @@ def normalize_region(value: str | None) -> str:
     if value is None:
         return DEFAULT_REGION
     return value if value in REGION_CODES else DEFAULT_REGION
+
+
+# ── SEO용 지역 슬러그 ────────────────────────────────────────────
+# URL에 코드(1101) 대신 읽을 수 있는 이름(seoul)을 쓴다. 검색 결과에
+# 그대로 노출되는 문자열이라 사람이 읽을 수 있어야 한다.
+REGION_SLUG: dict[str, str] = {
+    "1101": "seoul",     "2100": "busan",     "2200": "daegu",
+    "2300": "incheon",   "2401": "gwangju",   "2501": "daejeon",
+    "2601": "ulsan",     "2701": "sejong",    "3111": "suwon",
+    "3112": "seongnam",  "3113": "uijeongbu", "3138": "goyang",
+    "3145": "yongin",    "3211": "chuncheon", "3214": "gangneung",
+    "3311": "cheongju",  "3411": "cheonan",   "3511": "jeonju",
+    "3613": "suncheon",  "3711": "pohang",    "3714": "andong",
+    "3814": "changwon",  "3818": "gimhae",    "3911": "jeju",
+}
+SLUG_TO_REGION: dict[str, str] = {slug: code for code, slug in REGION_SLUG.items()}
+
+# 색인 대상 지역 — **단계적으로 넓힌다.**
+# 수백 페이지를 한 번에 내면 구글이 "얇은 페이지 양산"으로 볼 위험이 있다.
+# 먼저 검색 수요가 가장 큰 4곳만 내고, 2~3주 색인 추이를 본 뒤 늘린다.
+# 여기 코드를 추가하면 sitemap과 index 메타가 함께 열린다.
+SEO_REGIONS: list[str] = ["1101", "2100", "2200", "2300"]  # 서울·부산·대구·인천
