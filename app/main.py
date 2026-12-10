@@ -46,6 +46,7 @@ from app.services.regions import (
     normalize_region,
 )
 from app.services.season_service import get_this_month_season
+from app.services.staples import STAPLE_ITEMS
 from app.services.signal_service import SIGNAL_EMOJI, SIGNAL_LABEL, compute_signal, get_action
 from app.services.weather_client import WEEKDAY_KO, fetch_forecast
 from app.services.weather_impact_service import get_impacts, get_week_summary
@@ -339,6 +340,12 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
             "category_counts": category_counts,
             "off_season_items": off_season_items,
             "estimate_count": sum(1 for i in data.items if i.price_source == "chain_estimate"),
+            # 장바구니가 비었을 때 보여줄 원클릭 칩. 자주 사는 품목 중 지금 데이터가 있는 것만.
+            "staple_chips": [
+                {"code": i.code, "name": i.name}
+                for i in data.items
+                if i.code in STAPLE_ITEMS and i.freshness != "stale"
+            ][:5],
             "category_emoji": CATEGORY_EMOJI,
             "unit_divisor": UNIT_DIVISOR,
             "total_count": data.count,

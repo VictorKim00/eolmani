@@ -24,7 +24,14 @@
   <span class="text-gray-500">{{ region_label }}</span>
 </nav>
 
-<h1 class="text-xl font-bold text-gray-800 mb-1">{{ region_label }} {{ history.item_name }} 가격</h1>
+<div class="flex items-center gap-2 mb-1">
+  <h1 class="text-xl font-bold text-gray-800">{{ region_label }} {{ history.item_name }} 가격</h1>
+  <button type="button"
+          class="basket-toggle w-7 h-7 rounded-full border border-gray-200 bg-white
+                 text-gray-400 text-base leading-none hover:border-gray-400 hover:text-gray-700 transition-colors"
+          data-code="{{ history.item_code }}" data-item-name="{{ history.item_name }}"
+          aria-label="{{ history.item_name }} 장바구니에 담기" aria-pressed="false">+</button>
+</div>
 <p class="text-xs text-gray-400 mb-4">{{ today }} · 공공데이터포털 조사 기준</p>
 
 <section class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 mb-6">
@@ -114,6 +121,8 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/storage.js"></script>
+<script src="/static/js/basket.js"></script>
 {% if chart_prices %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>

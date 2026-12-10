@@ -39,14 +39,26 @@
 {% endif %}
 {% endmacro %}
 
+{# 담기 토글. 초기 상태는 서버가 모르므로(localStorage) JS가 켠다. #}
+{% macro basket_button(code, name) %}
+<button type="button"
+        class="basket-toggle absolute top-1/2 -translate-y-1/2 right-2 z-10 w-8 h-8 rounded-full
+               border border-gray-200 bg-white text-gray-400 text-lg leading-none
+               hover:border-gray-400 hover:text-gray-700 transition-colors"
+        data-code="{{ code }}" data-item-name="{{ name }}"
+        aria-label="{{ name }} 장바구니에 담기" aria-pressed="false">+</button>
+{% endmacro %}
+
 {# 단일 품목 카드 — 카테고리 그리드와 이벤트(추석 등) 섹션에서 공유. UI 바뀔 때 한 곳만 고치면 됨. #}
 {% macro item_card(item, sig, category) %}
 {% set div_info = unit_divisor.get(item.unit) %}
 {% set is_stale = (item.freshness == 'stale') %}
+{# 담기 버튼은 <a> **밖**에 둔다. 안에 넣으면 중첩 인터랙티브가 돼
+   링크 안에 버튼이 생기고, 모바일에서 오탭이 난다. #}
+<div class="item-card relative" data-cat="{{ category }}" data-name="{{ item.name | lower }}">
+{{ basket_button(item.code, item.name) }}
 <a href="/items/{{ item.code }}{{ region_qs }}"
-   data-cat="{{ category }}"
-   data-name="{{ item.name | lower }}"
-   class="item-card bg-white rounded-xl border shadow-sm px-4 py-3 flex justify-between items-center hover:shadow-md transition-all
+   class="block bg-white rounded-xl border shadow-sm pl-4 pr-11 py-3 flex justify-between items-center hover:shadow-md transition-all
      {% if is_stale %}border-gray-100 opacity-60 hover:opacity-100{% else %}border-gray-100 hover:border-gray-200{% endif %}">
   <div class="min-w-0">
     <div class="flex items-center gap-2 flex-wrap">
@@ -86,9 +98,21 @@
     {% endif %}
   </div>
 </a>
+</div>
 {% endmacro %}
 
 {% block content %}
+
+{# 🛒 내 장바구니 — 내용은 JS가 채운다(localStorage라 서버가 모른다).
+   비어 있을 때도 보여준다: 처음 온 사람에게 "담으면 이렇게 된다"를 알려야 한다. #}
+{% if category_cards %}
+<section id="my-basket" hidden class="mb-6" data-staples='{{ staple_chips | tojson }}'>
+  <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">
+    🛒 내 장바구니 <span class="text-gray-300 normal-case" data-basket-count></span>
+  </h2>
+  <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden" data-basket-body></div>
+</section>
+{% endif %}
 
 {% if not category_cards %}
 <div class="flex flex-col items-center justify-center py-20 text-center">
@@ -430,10 +454,10 @@
     {% set div_info = unit_divisor.get(def.unit) %}
     {% set search_name = card.group_name + ' ' + (card.variants | map(attribute='variant_label') | join(' ')) %}
     {% set def_stale = (def.freshness == 'stale') %}
+    <div class="item-card relative" data-cat="{{ category }}" data-name="{{ search_name | lower }}">
+    {{ basket_button(def.code, card.group_name) }}
     <a href="/items/{{ def.code }}{{ region_qs }}"
-       data-cat="{{ category }}"
-       data-name="{{ search_name | lower }}"
-       class="item-card bg-white rounded-xl border shadow-sm px-4 py-3 hover:shadow-md transition-all block
+       class="bg-white rounded-xl border shadow-sm pl-4 pr-11 py-3 hover:shadow-md transition-all block
          {% if def_stale %}border-gray-100 opacity-60 hover:opacity-100{% else %}border-gray-100 hover:border-gray-200{% endif %}">
       <div class="flex justify-between items-start mb-2">
         <div class="min-w-0">
@@ -490,6 +514,7 @@
         {% endfor %}
       </div>
     </a>
+    </div>
 
     {# ── 단일 품목 카드 ── #}
     {% else %}
@@ -524,6 +549,8 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/storage.js"></script>
+<script src="/static/js/basket.js"></script>
 {% if category_cards %}
 <script>
   let activeTab = '전체';

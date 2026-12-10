@@ -75,6 +75,11 @@
       <div class="flex items-center gap-2 mb-1 flex-wrap">
         <span class="text-2xl">{{ signal_emoji[signal] }}</span>
         <h1 class="text-xl font-bold text-gray-900">{{ history.item_name }}</h1>
+        <button type="button"
+                class="basket-toggle w-7 h-7 rounded-full border border-gray-200 bg-white
+                       text-gray-400 text-base leading-none hover:border-gray-400 hover:text-gray-700 transition-colors"
+                data-code="{{ history.item_code }}" data-item-name="{{ history.item_name }}"
+                aria-label="{{ history.item_name }} 장바구니에 담기" aria-pressed="false">+</button>
         {% if history.freshness == 'recent' %}
         <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-400">{{ history.days_since }}일 전 조사</span>
         {% elif history.freshness == 'delayed' %}
@@ -348,6 +353,8 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/storage.js"></script>
+<script src="/static/js/basket.js"></script>
 <script>
   // 퍼널: view_item → view_buy_signal → click_affiliate
   // (click_affiliate는 track.js가 위임으로 잡는다)
