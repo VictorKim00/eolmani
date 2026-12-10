@@ -57,3 +57,62 @@ def test_max_based_check_would_have_missed_it() -> None:
     daily_items, stalled_items = 11, 49
     comparable = daily_items + stalled_items
     assert is_national_stalled(lagging=stalled_items, comparable=comparable) is True
+
+
+# ── 상태 변화 알림 ────────────────────────────────────────────────
+
+class _FakeDB:
+    """national_lag_stats를 대신해 고정값을 돌려주기 위한 자리표시자."""
+
+
+def test_national_lag_alerts_only_on_state_change(monkeypatch) -> None:
+    """공표가 몇 주 멈춰도 알림은 시작·해소 두 번뿐이어야 한다.
+
+    매 수집마다 알리면 6시간마다 같은 말이 반복된다 — 상시로 켜진 경고는
+    정보가 아니라 소음이고, 진짜 변화가 생겨도 무시하게 된다.
+    """
+    import asyncio
+
+    from app.scheduler import price_collector as pc
+
+    sent: list[str] = []
+
+    async def fake_notify(message, key="default", force=False):
+        sent.append(key)
+        return True
+
+    stats = {"v": (50, 64, 8)}   # 정지 상태
+    monkeypatch.setattr(pc, "notify", fake_notify)
+    monkeypatch.setattr(pc, "national_lag_stats", lambda db: stats["v"])
+    pc.reset_national_lag_state()
+
+    db = _FakeDB()
+    asyncio.run(pc._report_national_lag(db))   # 정지 시작 → 알림
+    asyncio.run(pc._report_national_lag(db))   # 계속 정지 → 조용
+    asyncio.run(pc._report_national_lag(db))   # 계속 정지 → 조용
+    assert sent == ["national_lag"]
+
+    stats["v"] = (2, 64, 0)                    # 공표 재개
+    asyncio.run(pc._report_national_lag(db))   # 해소 → 복구 알림
+    asyncio.run(pc._report_national_lag(db))   # 계속 정상 → 조용
+    assert sent == ["national_lag", "national_lag_recovered"]
+
+
+def test_healthy_start_does_not_alert(monkeypatch) -> None:
+    """정상 상태로 기동하면 아무 말도 하지 않는다."""
+    import asyncio
+
+    from app.scheduler import price_collector as pc
+
+    sent: list[str] = []
+
+    async def fake_notify(message, key="default", force=False):
+        sent.append(key)
+        return True
+
+    monkeypatch.setattr(pc, "notify", fake_notify)
+    monkeypatch.setattr(pc, "national_lag_stats", lambda db: (1, 64, 0))
+    pc.reset_national_lag_state()
+
+    asyncio.run(pc._report_national_lag(_FakeDB()))
+    assert sent == []

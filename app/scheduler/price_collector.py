@@ -386,6 +386,49 @@ def _find_mapping_drift(
     return sorted(flagged)
 
 
+# 전국 평균 정지는 **상태**다. 매 수집마다 알리면 공표가 몇 주 멈출 때
+# 6시간마다 같은 말을 반복한다 — 상시로 켜진 경고는 정보가 아니라 소음이고,
+# 진짜 변화가 생겨도 무시하게 된다. 시작할 때와 풀릴 때만 알린다.
+# None = 아직 모름(재기동 직후). 그때 한 번은 현재 상태를 알린다.
+_national_stalled: bool | None = None
+
+
+def reset_national_lag_state() -> None:
+    """테스트용 상태 초기화."""
+    global _national_stalled
+    _national_stalled = None
+
+
+async def _report_national_lag(db) -> None:
+    """전국 평균 공표 정지를 상태 변화 시점에만 알린다."""
+    global _national_stalled
+
+    lagging, comparable, median_lag = national_lag_stats(db)
+    stalled = is_national_stalled(lagging, comparable)
+    was = _national_stalled
+    _national_stalled = stalled
+
+    if stalled and was is not True:
+        logger.warning(
+            f"[전국 평균 정지] {lagging}/{comparable}종이 지역보다 뒤처짐 "
+            f"(중앙 {median_lag}일)"
+        )
+        await notify(
+            f"📉 얼마니 전국 평균 공표가 멈췄습니다.\n"
+            f"{comparable}종 중 {lagging}종이 지역 데이터보다 뒤처짐 (중앙 {median_lag}일)\n"
+            f"화면은 지역 가격 변화로 추정해 메우고 있어 정상 동작합니다. "
+            f"공표가 재개되면 자동으로 공식 가격으로 돌아가고 다시 알려드립니다.",
+            key="national_lag",
+        )
+    elif not stalled and was is True:
+        logger.info(f"[전국 평균 복구] {lagging}/{comparable}종만 뒤처짐")
+        await notify(
+            "✅ 얼마니 전국 평균 공표가 재개됐습니다.\n"
+            "추정값이 물러나고 공식 가격으로 돌아갔습니다.",
+            key="national_lag_recovered",
+        )
+
+
 async def collect_prices(trigger: str = "schedule") -> None:
     """공공데이터포털 API → 전국 + 지역별 가격 수집 → DB 적재.
 
@@ -475,19 +518,7 @@ async def collect_prices(trigger: str = "schedule") -> None:
                 )
 
             # 전국 평균만 멈추는 경우: 수집은 성공인데 홈 기본값이 일주일 전 가격이 된다.
-            lagging, comparable, max_lag = national_lag_stats(db)
-            if is_national_stalled(lagging, comparable):
-                logger.warning(
-                    f"[전국 평균 정지] {lagging}/{comparable}종이 지역보다 뒤처짐 "
-                    f"(최대 {max_lag}일)"
-                )
-                await notify(
-                    f"📉 얼마니 전국 평균이 멈춘 것 같습니다.\n"
-                    f"{comparable}종 중 {lagging}종이 지역 데이터보다 뒤처짐 (최대 {max_lag}일)\n"
-                    f"지역은 들어오는데 전국 평균(recent/price)만 안 들어오는 상태입니다. "
-                    f"홈 기본값이 전국 평균이라 사용자에게 오래된 가격이 보입니다.",
-                    key="national_lag",
-                )
+            await _report_national_lag(db)
 
             # 연쇄 추정 채점 — 공식값이 들어온 구간에서 "우리라면 뭐라고 했을까"를
             # 대조한다. 추정은 조용히 틀리기 시작할 수 있어서 채점이 필요하다.

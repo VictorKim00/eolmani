@@ -225,9 +225,13 @@ def is_national_stalled(
 def national_lag_stats(
     db: Session, threshold: int = NATIONAL_LAG_ALERT_DAYS
 ) -> tuple[int, int, int]:
-    """(뒤처진 품목 수, 비교 가능한 품목 수, 최대 지연일).
+    """(뒤처진 품목 수, 비교 가능한 품목 수, 뒤처진 품목의 **중앙** 지연일).
 
     품목마다 자기 전국 최신일과 자기 지역 최신일을 비교한다.
+
+    최대값이 아니라 중앙값을 쓴다. 비시즌 품목(배추(월동)은 5월이 마지막 전국
+    조사)이 섞여 있어 최대값은 210일 같은 숫자가 나오는데, 그러면 "50종이 9일
+    뒤처짐"이라는 실제 상황이 재앙처럼 읽힌다.
     """
     row = db.execute(
         text("""
@@ -237,15 +241,20 @@ def national_lag_stats(
                        max(recorded_date) filter (where region_code <> '') as reg
                   from price_history
                  group by item_id
+            ),
+            cmp as (
+                select (reg - nat) as lag_days
+                  from per_item
+                 where nat is not null and reg is not null
             )
             select
-                count(*) filter (where nat is not null and reg is not null
-                                   and (reg - nat) >= :days)        as lagging,
-                count(*) filter (where nat is not null and reg is not null) as comparable,
-                coalesce(max((reg - nat)) filter (where nat is not null
-                                              and reg is not null), 0)  as max_lag
-              from per_item
+                count(*) filter (where lag_days >= :days)              as lagging,
+                count(*)                                              as comparable,
+                coalesce(percentile_cont(0.5) within group (
+                    order by lag_days
+                ) filter (where lag_days >= :days), 0)                as median_lag
+              from cmp
         """),
         {"days": threshold},
     ).one()
-    return int(row[0]), int(row[1]), int(row[2])
+    return int(row[0]), int(row[1]), int(round(float(row[2])))
