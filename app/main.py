@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from urllib.parse import quote_plus
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -472,11 +472,22 @@ def _require_admin(request: Request) -> None:
 
 
 @app.post("/admin/collect")
-async def admin_collect(request: Request):
-    """수동 가격 수집 트리거 (배포 직후 데이터 갱신용)."""
+async def admin_collect(request: Request, background: BackgroundTasks):
+    """수동 가격 수집 트리거 (배포 직후 데이터 갱신용). **백그라운드로 돈다.**
+
+    전에는 수집이 끝날 때까지 기다렸다가 응답했는데, 깊은 스윕(월요일·수동 수집)은
+    5분 넘게 걸려서 Railway 프록시가 먼저 끊었다 — 호출자는 502/upstream error를
+    받는데 서버에서는 계속 돌고 있어, 성공인지 실패인지 알 수 없었다.
+
+    이제 즉시 응답하고 수집은 뒤에서 돈다. 진행 상황은 /health/data의
+    last_success_at으로 확인한다. 중복 호출은 collect_prices의 asyncio.Lock이 막는다.
+    """
     _require_admin(request)
-    await collect_prices(trigger="admin")
-    return {"status": "ok", "message": "수집 완료"}
+    background.add_task(collect_prices, trigger="admin")
+    return {
+        "status": "accepted",
+        "message": "수집을 시작했습니다. 진행 상황은 /health/data의 last_success_at으로 확인하세요.",
+    }
 
 
 @app.post("/admin/test-alert")
