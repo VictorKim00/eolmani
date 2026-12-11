@@ -324,6 +324,10 @@ def get_regional_snapshot(db: Session, item_code: str, max_age_days: int = 14) -
     }
 
 
+# 이보다 작은 움직임은 "오르는 중"이라고 부르지 않는다. 일상적인 흔들림이다.
+EVENT_MOVE_THRESHOLD_PCT = 3.0
+
+
 def get_event_summary(db: Session, items: list[PriceItem], item_codes_ordered: list[str]) -> dict | None:
     """
     홈 화면에 이미 조회된 오늘의 가격 목록(items)에서 item_codes_ordered에 해당하는 품목만
@@ -353,6 +357,19 @@ def get_event_summary(db: Session, items: list[PriceItem], item_codes_ordered: l
         if total_last_year_covered > 0 else None
     )
 
+    # 명절 앞두고 **뭐가 오르고 뭐가 내리는지**가 장보기 결정에 쓰인다.
+    # 합산 총액은 "비싸졌네"로 끝나지만, 품목별 방향은 "이건 지금 사고 저건 미루자"가 된다.
+    # 조사가 밀린 품목(stale)은 오늘 이야기가 아니라 제외한다.
+    movers = [i for i in picked if i.change_7d is not None and i.freshness != "stale"]
+    rising = sorted(
+        [i for i in movers if i.change_7d >= EVENT_MOVE_THRESHOLD_PCT],
+        key=lambda i: -i.change_7d,
+    )
+    falling = sorted(
+        [i for i in movers if i.change_7d <= -EVENT_MOVE_THRESHOLD_PCT],
+        key=lambda i: i.change_7d,
+    )
+
     return {
         # 주의: 딕셔너리 키 "items"는 쓰지 말 것 — Jinja가 dict.items() 메서드로 오인해
         # 템플릿에서 event_summary.items 가 리스트가 아니라 바운드 메서드로 잡힌다.
@@ -361,6 +378,9 @@ def get_event_summary(db: Session, items: list[PriceItem], item_codes_ordered: l
         "total_count": len(picked),
         "yoy_pct": yoy_pct,
         "yoy_covered_count": len(yoy_covered),
+        "rising": rising,
+        "falling": falling,
+        "steady_count": len(movers) - len(rising) - len(falling),
     }
 
 
