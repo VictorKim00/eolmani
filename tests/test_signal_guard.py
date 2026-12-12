@@ -11,6 +11,7 @@ from app.services.home_picks import (
     judgeable_items,
     pick_deals,
     pick_hero,
+    pick_wait,
     signal_counts,
 )
 from app.services.signal_service import (
@@ -23,7 +24,15 @@ from app.services.signal_service import (
 TODAY = date(2026, 12, 4)
 
 
-def make_item(code: str, *, days_old: int, change_avg=None, change_7d=None, price=1000.0) -> PriceItem:
+def make_item(
+    code: str,
+    *,
+    days_old: int,
+    change_avg=None,
+    change_7d=None,
+    price=1000.0,
+    group_code: str | None = None,
+) -> PriceItem:
     recorded = TODAY - timedelta(days=days_old)
     return PriceItem(
         item_id=hash(code) % 10000,
@@ -38,6 +47,7 @@ def make_item(code: str, *, days_old: int, change_avg=None, change_7d=None, pric
         change_avg=change_avg,
         freshness=get_freshness(recorded, TODAY),
         days_since=days_old,
+        group_code=group_code,
     )
 
 
@@ -178,3 +188,58 @@ def test_hero_without_any_staple_candidate_is_unchanged() -> None:
     niches = [make_item(f"n{i}", days_old=1, change_avg=-40.0 + i) for i in range(3)]
     signals = {i.code: "green" for i in niches}
     assert len(pick_hero(niches, signals, limit=3)) == 3
+
+
+# ── 🔴 기다리는 게 좋은 품목 (Sprint 3 · 7-1) ─────────────────────
+
+def test_wait_picks_most_expensive_first() -> None:
+    cheap_red = make_item("pork", days_old=1, change_avg=6.0)
+    pricey_red = make_item("apple", days_old=1, change_avg=24.0)
+    signals = {i.code: "red" for i in (cheap_red, pricey_red)}
+    assert [i.code for i in pick_wait([cheap_red, pricey_red], signals)] == ["apple", "pork"]
+
+
+def test_wait_excludes_stale() -> None:
+    """오래된 가격으로 '기다려라'라고 말하지 않는다."""
+    stale = make_item("squid", days_old=60, change_avg=30.0)
+    fresh = make_item("apple", days_old=1, change_avg=10.0)
+    signals = {"squid": None, "apple": "red"}
+    assert [i.code for i in pick_wait([stale, fresh], signals)] == ["apple"]
+
+
+def test_wait_skips_red_items_that_are_cheaper_than_last_year() -> None:
+    """신호는 1개월·1주 변동도 섞어 본다 — 작년보다 싼데 red인 품목이 생긴다.
+    그런 품목에 '기다려라'라고 하면 바로 아래 근거 줄과 모순된다."""
+    rebounding = make_item("onion", days_old=1, change_avg=-8.0)
+    signals = {"onion": "red"}
+    assert pick_wait([rebounding], signals) == []
+
+
+def test_wait_excludes_codes_shown_in_other_section() -> None:
+    """'제철이지만 비싸요'에 이미 선 품목을 또 세우지 않는다."""
+    seasonal = make_item("hairtail", days_old=1, change_avg=30.0)
+    other = make_item("apple", days_old=1, change_avg=10.0)
+    signals = {i.code: "red" for i in (seasonal, other)}
+    picked = pick_wait([seasonal, other], signals, exclude={"hairtail"})
+    assert [i.code for i in picked] == ["apple"]
+
+
+def test_wait_ignores_non_red_signals() -> None:
+    items = [
+        make_item("apple", days_old=1, change_avg=30.0),
+        make_item("pear", days_old=1, change_avg=4.0),
+    ]
+    signals = {"apple": "red", "pear": "yellow"}
+    assert [i.code for i in pick_wait(items, signals)] == ["apple"]
+
+
+def test_wait_keeps_one_variant_per_group() -> None:
+    """세 칸 중 둘이 '호박(주키니)·호박(애호박)'이면 답이 하나뿐인데 자리만 먹는다."""
+    items = [
+        make_item("zucchini", days_old=1, change_avg=40.0, group_code="pumpkin"),
+        make_item("pumpkin_young", days_old=1, change_avg=33.0, group_code="pumpkin"),
+        make_item("laver", days_old=1, change_avg=32.0),
+        make_item("apple", days_old=1, change_avg=10.0),
+    ]
+    signals = {i.code: "red" for i in items}
+    assert [i.code for i in pick_wait(items, signals)] == ["zucchini", "laver", "apple"]

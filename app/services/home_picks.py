@@ -69,6 +69,50 @@ def pick_hero(items: list[PriceItem], signals: Signals, limit: int = 3) -> list[
     return top
 
 
+def pick_wait(
+    items: list[PriceItem],
+    signals: Signals,
+    limit: int = 3,
+    exclude: set[str] | None = None,
+) -> list[PriceItem]:
+    """🔴 '기다리는 게 좋아요' — 작년 같은 날 대비 가장 비싼 순. stale 제외.
+
+    히어로(🟢)의 거울상이다. "오늘 뭐 사지?"의 나머지 절반은 "뭘 미룰까"인데,
+    전에는 그 답이 홈에 없었다(요약 타일의 🔴 **개수**만 있었다).
+
+    `exclude`는 같은 화면의 다른 섹션이 이미 세운 품목 — 기본은 '제철이지만
+    지금은 비싸요'다. 같은 품목이 두 섹션에 겹쳐 서면 목록이 길어 보일 뿐
+    정보가 늘지 않는다.
+
+    change_avg > 0을 요구하는 이유: 신호는 1개월·1주 변동도 섞어 보므로,
+    작년보다 **싼데도** red가 될 수 있다. 그런 품목에 "기다려라"라고 하면
+    바로 아래 '작년 이맘때보다 저렴' 근거와 모순된다.
+    """
+    skip = exclude or set()
+    candidates = [
+        i for i in judgeable_items(items)
+        if signals.get(i.code) == "red"
+        and i.code not in skip
+        and i.price > 0
+        and i.change_avg is not None
+        and i.change_avg > 0
+    ]
+
+    # 같은 그룹의 변형을 두 칸 쓰지 않는다. 세 칸 중 둘이 '호박(주키니)·
+    # 호박(애호박)'이면 목록이 길어 보일 뿐 "뭘 미룰까"의 답은 하나뿐이다.
+    picked: list[PriceItem] = []
+    seen_groups: set[str] = set()
+    for item in sorted(candidates, key=lambda i: -i.change_avg):
+        if item.group_code:
+            if item.group_code in seen_groups:
+                continue
+            seen_groups.add(item.group_code)
+        picked.append(item)
+        if len(picked) == limit:
+            break
+    return picked
+
+
 # 이번 주 변화를 말하려면 조사 자체가 최근이어야 한다
 _DEALS_FRESHNESS = ("fresh", "recent")
 

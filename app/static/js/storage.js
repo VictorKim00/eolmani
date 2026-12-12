@@ -9,8 +9,10 @@
   'use strict';
 
   var WATCHLIST_KEY = 'eolmani.watchlist';
+  var QTY_KEY = 'eolmani.basket_qty';
   var REGION_KEY = 'eolmani.region';
   var MAX_ITEMS = 30;   // batch API 상한과 같다
+  var MAX_QTY = 99;     // 서버 basket_service.MAX_QTY와 같다
 
   // localStorage를 못 쓰는 환경의 대체 저장소. 새로고침하면 사라지지만,
   // 담기 버튼이 먹통처럼 보이는 것보다 낫다.
@@ -86,11 +88,60 @@
     if (idx === -1) return false;
     list.splice(idx, 1);
     saveWatchlist(list);
+    // 수량만 남으면, 나중에 다시 담았을 때 "3개"가 되살아난다
+    setQty(code, 1);
     return true;
   }
 
   function isInWatchlist(code) {
     return getWatchlist().indexOf(code) !== -1;
+  }
+
+  // ── 수량 ───────────────────────────────────────────────────
+  // 1은 저장하지 않는다(기본값) — 저장값이 담은 품목 수만큼 커지는 걸 막는다.
+
+  function getQtyMap() {
+    var raw = readRaw(QTY_KEY);
+    if (!raw) return {};
+    try {
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      var out = {};
+      Object.keys(parsed).forEach(function (code) {
+        var n = parseInt(parsed[code], 10);
+        if (code && n > 1) out[code] = Math.min(n, MAX_QTY);
+      });
+      return out;
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function getQty(code) {
+    return getQtyMap()[code] || 1;
+  }
+
+  /** 수량 저장. 1 이하면 지운다. 반환값은 실제로 저장된 수량(상한 적용). */
+  function setQty(code, n) {
+    if (!code) return 1;
+    var map = getQtyMap();
+    var val = Math.max(1, Math.min(parseInt(n, 10) || 1, MAX_QTY));
+    if (val === 1) {
+      delete map[code];
+    } else {
+      map[code] = val;
+    }
+    writeRaw(QTY_KEY, JSON.stringify(map));
+    return val;
+  }
+
+  /** `codes` 순서대로 `"code:개수"`를 이어 batch API에 보낼 문자열. 전부 1이면 빈 문자열. */
+  function qtyParam(codes) {
+    var map = getQtyMap();
+    return codes
+      .filter(function (c) { return map[c]; })
+      .map(function (c) { return c + ':' + map[c]; })
+      .join(',');
   }
 
   function getRegion() {
@@ -106,9 +157,13 @@
     addToWatchlist: addToWatchlist,
     removeFromWatchlist: removeFromWatchlist,
     isInWatchlist: isInWatchlist,
+    getQty: getQty,
+    setQty: setQty,
+    qtyParam: qtyParam,
     getRegion: getRegion,
     setRegion: setRegion,
     isPersistent: canUse,
     MAX_ITEMS: MAX_ITEMS,
+    MAX_QTY: MAX_QTY,
   };
 })(window);

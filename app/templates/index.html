@@ -257,6 +257,39 @@
 </div>
 {% endif %}
 
+<!-- 🔴 기다리는 게 좋은 품목: 히어로의 거울상 -->
+{# 쿠팡 CTA는 일부러 넣지 않는다 — "기다려라"면서 사는 링크를 내밀면 신호가 거짓이 된다. #}
+{% if wait_items %}
+<div class="bg-red-50 border border-red-100 rounded-2xl px-5 py-4 mb-5">
+  <div class="flex items-baseline gap-2 mb-3">
+    <h2 class="text-sm font-bold text-red-800">🔴 기다리는 게 좋아요</h2>
+    <span class="text-xs text-red-400">작년 이맘때보다 비싼 품목</span>
+  </div>
+  <div class="space-y-2">
+    {% for item in wait_items %}
+    <div class="flex items-center justify-between gap-3 bg-white rounded-xl px-4 py-2.5 shadow-sm">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <a href="/items/{{ item.code }}{{ region_qs }}"
+             class="font-semibold text-gray-800 text-sm hover:text-red-600 truncate">{{ item.name }}</a>
+          <span class="shrink-0 text-xs font-semibold text-red-500">▲{{ "%.1f"|format(item.change_avg) }}%</span>
+        </div>
+        {# 왜 '비쌈'인지 근거를 같이 보여준다 (히어로와 같은 형식) #}
+        <p class="text-[11px] text-gray-400 mt-0.5 truncate">
+          {% if item.avg_year_price %}작년 이맘때 {{ "{:,.0f}".format(item.avg_year_price) }}원 → 지금 {{ "{:,.0f}".format(item.price) }}원{% endif %}
+          {% if item.change_7d is not none %} · 최근 7일 {{ "%+.1f"|format(item.change_7d) }}%{% endif %}
+        </p>
+      </div>
+      <span class="text-xs text-gray-400 shrink-0 text-right">
+        {{ "{:,.0f}".format(item.price) }}원<span class="text-gray-300">/{{ item.unit }}</span>
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="text-[11px] text-red-400 mt-2.5">급하지 않으면 다음 장보기까지 미뤄도 좋아요.</p>
+</div>
+{% endif %}
+
 <!-- 요약 배너 -->
 <div class="bg-white border border-gray-100 rounded-2xl shadow-sm px-5 py-4 mb-6">
   <p class="text-xs text-gray-400 mb-3">{{ today }} · 공공데이터포털 기준</p>

@@ -87,10 +87,36 @@ class BatchPriceItem(BaseModel):
     price_source: str = "national"
     source_region_count: int | None = None
 
+    # 작년 같은 날 가격과 사용자가 고른 수량 — 절약액 계산의 두 재료.
+    # 서버가 합산까지 해서 savings로 주지만, 품목별 근거를 화면에서 말할 수
+    # 있어야 "그 숫자 어디서 났냐"에 답이 된다.
+    last_year_price: float | None = None
+    qty: int = 1
+
+
+class BasketSavings(BaseModel):
+    """장바구니 합산 — 기준은 공공데이터포털 yy1_bfr_prc = **작년 같은 날**이다.
+
+    "평년"(여러 해 평균)이 아니다. 이 API에는 평년 필드가 아예 없다.
+    표기를 "평년"으로 되돌리지 말 것 (2026-12-04에 확정, 테스트 가드 있음).
+
+    counted/excluded는 **금액 계산 기준**이다. 오래된 가격(stale)이거나 작년
+    자료가 없는 품목은 합산에서 빼고, 몇 개를 뺐는지 화면에 말한다 —
+    말하지 않으면 적게 나온 합계가 "싸졌다"로 읽힌다.
+    """
+
+    baseline_total: float    # 작년 같은 날 기준 합
+    current_total: float     # 지금 가격 합
+    diff: float              # baseline - current. 양수면 작년보다 저렴
+    counted: int
+    excluded: int
+
 
 class BatchPricesResponse(BaseModel):
     region_code: str = ""
     count: int
     items: list[BatchPriceItem]
+    # 합산할 품목이 하나도 없으면 None — 0원이라고 말하지 않는다
+    savings: BasketSavings | None = None
     # 요청했지만 품목을 찾지 못한 code (오탈자·단종 품목을 프런트가 정리할 수 있게)
     unknown_codes: list[str] = []

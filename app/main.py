@@ -26,6 +26,7 @@ from app.services.home_picks import (
     fresh_ratio,
     pick_deals,
     pick_hero,
+    pick_wait,
     signal_counts,
     split_off_season,
     split_season_picks,
@@ -322,6 +323,14 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
     # 히어로 카드: 🟢 품목 중 평년 대비 가장 저렴한 순 최대 3개
     hero_items = pick_hero(data.items, signals)
 
+    # 거울상: 🔴 중 작년 대비 가장 비싼 순. '제철이지만 비싸요'와 겹치지 않게
+    # 그 섹션이 이미 세운 품목은 뺀다.
+    wait_items = pick_wait(
+        data.items,
+        signals,
+        exclude={p["item_code"] for p in season["expensive"] if p.get("item_code")},
+    )
+
     # 데이터 기준일 라벨 — 최빈 조사일을 그대로 말한다.
     # 전에는 fresh(0~3일) 비율이 80% 미만이면 "일부 품목 조사 지연"을 띄웠는데,
     # 전국 평균이 축산만 매일·나머지는 주 단위로 공표돼 그 경고가 상시로 켜져 있었다.
@@ -366,6 +375,7 @@ async def index(request: Request, region: str = "", event: str = "", db: Session
             "impacts": impacts,
             "week_summary": week_summary,
             "hero_items": hero_items,
+            "wait_items": wait_items,
             "event_def": event_def,
             "event_summary": event_summary,
             "current_event": active_slug if event_def else "",

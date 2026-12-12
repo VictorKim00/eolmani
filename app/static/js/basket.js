@@ -69,6 +69,12 @@
   }
 
   // ── 홈 장바구니 섹션 ───────────────────────────────────────
+  /**
+   * 한 줄 = 품목 링크 + 수량 스테퍼.
+   *
+   * 스테퍼는 링크 **밖**에 둔다. 안에 넣으면 중첩 인터랙티브가 돼
+   * 키보드·스크린리더에서 깨진다(카드 담기 버튼과 같은 이유).
+   */
   function card(it) {
     var stale = it.freshness === 'stale';
     // 연쇄 추정은 소수점을 만든다(4838.54...). 반올림하지 않으면 "4,838.541원"이 보인다.
@@ -85,20 +91,76 @@
     } else {
       sub = '';
     }
+    var qty = it.qty || 1;
     return (
-      '<a href="/items/' + it.code + '" class="flex items-center justify-between gap-2 px-4 py-3 hover:bg-gray-50 transition-colors">' +
-        // 신호 이모지는 그룹 머리말이 이미 말한다. 행마다 반복하면 소음이다.
-        '<div class="min-w-0">' +
-          '<span class="font-semibold text-gray-800 text-sm truncate">' + it.name + '</span>' +
-        '</div>' +
-        '<div class="text-right shrink-0">' +
-          '<div class="text-sm font-bold text-gray-800">' + price +
-            '<span class="font-normal text-gray-400 text-[11px]">' + unit + '</span></div>' +
-          (sub ? '<div class="text-[11px] ' + (!stale && it.vs_last_year_pct != null
-              ? (it.vs_last_year_pct > 0 ? 'text-red-400' : 'text-blue-400')
-              : 'text-gray-400') + '">' + sub + '</div>' : '') +
-        '</div>' +
-      '</a>'
+      '<div class="flex items-center gap-2 px-4 py-3">' +
+        '<a href="/items/' + it.code + '" class="flex-1 min-w-0 flex items-center justify-between gap-2 hover:opacity-70 transition-opacity">' +
+          // 신호 이모지는 그룹 머리말이 이미 말한다. 행마다 반복하면 소음이다.
+          '<div class="min-w-0">' +
+            '<span class="font-semibold text-gray-800 text-sm truncate">' + it.name + '</span>' +
+          '</div>' +
+          '<div class="text-right shrink-0">' +
+            '<div class="text-sm font-bold text-gray-800">' + price +
+              '<span class="font-normal text-gray-400 text-[11px]">' + unit + '</span></div>' +
+            (sub ? '<div class="text-[11px] ' + (!stale && it.vs_last_year_pct != null
+                ? (it.vs_last_year_pct > 0 ? 'text-red-400' : 'text-blue-400')
+                : 'text-gray-400') + '">' + sub + '</div>' : '') +
+          '</div>' +
+        '</a>' +
+        stepper(it, qty) +
+      '</div>'
+    );
+  }
+
+  /** `− 1 +`. 수량은 'KAMIS 기본 단위 × 개수'다 — 단위 변환은 하지 않는다. */
+  function stepper(it, qty) {
+    var btn = 'w-6 h-6 rounded-md border border-gray-200 text-gray-500 leading-none ' +
+              'hover:border-gray-400 disabled:opacity-30 disabled:hover:border-gray-200';
+    return (
+      '<div class="flex items-center gap-1 shrink-0" data-qty-box="' + it.code + '">' +
+        '<button type="button" class="' + btn + '" data-qty-step="-1" data-code="' + it.code + '"' +
+          (qty <= 1 ? ' disabled' : '') +
+          ' aria-label="' + it.name + ' 수량 줄이기">−</button>' +
+        '<span class="w-5 text-center text-xs font-semibold text-gray-600 tabular-nums"' +
+          ' data-qty-value="' + it.code + '" aria-label="' + it.name + ' 수량 ' + qty + '개">' + qty + '</span>' +
+        '<button type="button" class="' + btn + '" data-qty-step="1" data-code="' + it.code + '"' +
+          (qty >= S.MAX_QTY ? ' disabled' : '') +
+          ' aria-label="' + it.name + ' 수량 늘리기">+</button>' +
+      '</div>'
+    );
+  }
+
+  /**
+   * 절약액 요약 — "작년 이맘때 얼마였고 지금 얼마인가".
+   *
+   * 기준은 작년 **같은 날** 가격이다("평년"이 아니다 — 그 필드는 API에 없다).
+   * 합산에서 빠진 품목 수를 반드시 같이 말한다. 말하지 않으면 적게 나온
+   * 합계가 "싸졌다"로 읽힌다.
+   */
+  function savingsHtml(sv) {
+    if (!sv) return '';
+    var won = function (n) { return Math.round(n).toLocaleString('ko-KR') + '원'; };
+    var diff = Math.round(sv.diff);
+    var verdict, tone;
+    if (diff > 0) {
+      verdict = '약 ' + won(diff) + ' 저렴';
+      tone = 'text-blue-600';
+    } else if (diff < 0) {
+      verdict = '약 ' + won(-diff) + ' 비쌈';
+      tone = 'text-red-500';
+    } else {
+      verdict = '작년과 비슷';
+      tone = 'text-gray-500';
+    }
+    return (
+      '<div class="px-4 py-3 bg-gray-50 border-b border-gray-100">' +
+        '<p class="text-xs text-gray-500">작년 이맘때 ' + won(sv.baseline_total) +
+          ' → 지금 <span class="font-semibold text-gray-700">' + won(sv.current_total) + '</span></p>' +
+        '<p class="text-sm font-bold mt-0.5 ' + tone + '">' + verdict + '</p>' +
+        '<p class="text-[11px] text-gray-400 mt-1">' + sv.counted + '개 품목 합산' +
+          (sv.excluded ? ' · ' + sv.excluded + '개 제외 (오래된 가격·작년 자료 없음)' : '') +
+        '</p>' +
+      '</div>'
     );
   }
 
@@ -147,9 +209,41 @@
     }).join('');
   }
 
-  function render() {
+  // ── 수량 조절 ──────────────────────────────────────────────
+  // 합산은 서버가 한다(계산 규칙이 두 곳에 있으면 금액이 서로 달라진다).
+  // 그래서 수량을 바꾸면 다시 불러오되, 연타마다 쏘지 않도록 묶는다.
+  var qtyTimer = null;
+  var reported = false;   // view_basket은 한 화면에 한 번만
+
+  function bumpQty(code, step) {
+    var next = S.setQty(code, S.getQty(code) + step);
+    // 숫자는 즉시 반영한다 — 서버 응답을 기다리면 버튼이 먹통처럼 느껴진다
+    document.querySelectorAll('[data-qty-value="' + code + '"]').forEach(function (el) {
+      el.textContent = next;
+    });
+    document.querySelectorAll('[data-qty-box="' + code + '"] [data-qty-step]').forEach(function (b) {
+      var dir = Number(b.dataset.qtyStep);
+      b.disabled = (dir < 0 && next <= 1) || (dir > 0 && next >= S.MAX_QTY);
+    });
+    track('basket_qty_change', { item_code: code, qty: next });
+
+    if (qtyTimer) clearTimeout(qtyTimer);
+    qtyTimer = setTimeout(function () { render({ keepContent: true }); }, 300);
+  }
+
+  function bindQty(root) {
+    root.querySelectorAll('[data-qty-step]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        bumpQty(btn.dataset.code, Number(btn.dataset.qtyStep));
+      });
+    });
+  }
+
+  /** `opts.keepContent` — 수량 변경 후 재조회. 화면을 비우지 않아 깜빡이지 않는다. */
+  function render(opts) {
     var box = document.getElementById('my-basket');
     if (!box) return;
+    var keep = !!(opts && opts.keepContent);
     var body = box.querySelector('[data-basket-body]');
     var countEl = box.querySelector('[data-basket-count]');
     var codes = S.getWatchlist();
@@ -172,11 +266,13 @@
 
     box.hidden = false;
     if (countEl) countEl.textContent = codes.length + '개';
-    body.innerHTML = '<p class="px-4 py-4 text-sm text-gray-400">불러오는 중…</p>';
+    if (!keep) body.innerHTML = '<p class="px-4 py-4 text-sm text-gray-400">불러오는 중…</p>';
 
     var url = '/api/prices/batch?codes=' + encodeURIComponent(codes.join(','));
     var region = currentRegion();
     if (region) url += '&region=' + encodeURIComponent(region);
+    var qty = S.qtyParam(codes);
+    if (qty) url += '&qty=' + encodeURIComponent(qty);
 
     fetch(url)
       .then(function (r) { return r.json(); })
@@ -186,11 +282,15 @@
           body.innerHTML = '<p class="px-4 py-4 text-sm text-gray-400">담은 품목의 가격을 불러오지 못했어요.</p>';
           return;
         }
-        body.innerHTML = groupedHtml(items);
-        track('view_basket', { count: items.length });
+        body.innerHTML = savingsHtml(data.savings) + groupedHtml(items);
+        bindQty(body);
+        if (!reported) {
+          reported = true;
+          track('view_basket', { count: items.length });
+        }
       })
       .catch(function () {
-        body.innerHTML = '<p class="px-4 py-4 text-sm text-gray-400">가격을 불러오지 못했어요.</p>';
+        if (!keep) body.innerHTML = '<p class="px-4 py-4 text-sm text-gray-400">가격을 불러오지 못했어요.</p>';
       });
   }
 
