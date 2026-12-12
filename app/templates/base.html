@@ -59,9 +59,10 @@
   <!-- 헤더 -->
   <header class="bg-white border-b border-gray-200 sticky top-0 z-10">
     <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
-      <div>
+      {# 좁은 화면에서 "오늘 뭐 사 / 지?"로 접히던 걸 막는다 (390px에서 실제로 접혔다) #}
+      <div class="shrink-0">
         <a href="/" class="text-xl font-bold text-emerald-600">얼마니</a>
-        <span class="ml-2 text-xs text-gray-400">오늘 뭐 사지?</span>
+        <span class="ml-2 text-xs text-gray-400 whitespace-nowrap">오늘 뭐 사지?</span>
       </div>
       <div class="flex items-center gap-3">
         {% if region_groups is defined %}
