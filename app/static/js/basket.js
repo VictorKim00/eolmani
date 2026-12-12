@@ -108,7 +108,23 @@
           '</div>' +
         '</a>' +
         stepper(it, qty) +
+        removeBtn(it) +
       '</div>'
+    );
+  }
+
+  /**
+   * 행에서 바로 빼기.
+   *
+   * 전에는 전체 목록까지 스크롤해 카드의 ✓를 눌러야 뺄 수 있었다. 담은
+   * 자리에서 뺄 수 없으면 장바구니가 "내가 고친다"가 아니라 "쌓이기만 한다".
+   * `−`는 1에서 멈추므로(수량 0 = 빼기로 읽으면 실수로 사라진다) 빼기는 따로 둔다.
+   */
+  function removeBtn(it) {
+    return (
+      '<button type="button" data-basket-remove="' + it.code + '"' +
+        ' class="shrink-0 w-6 h-6 rounded-md text-gray-300 leading-none hover:text-red-500 hover:bg-red-50"' +
+        ' aria-label="' + it.name + ' 장바구니에서 빼기">×</button>'
     );
   }
 
@@ -231,10 +247,21 @@
     qtyTimer = setTimeout(function () { render({ keepContent: true }); }, 300);
   }
 
-  function bindQty(root) {
+  function bindRow(root) {
     root.querySelectorAll('[data-qty-step]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         bumpQty(btn.dataset.code, Number(btn.dataset.qtyStep));
+      });
+    });
+    root.querySelectorAll('[data-basket-remove]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var code = btn.dataset.basketRemove;
+        S.removeFromWatchlist(code);
+        track('remove_watchlist', { item_code: code, source: 'basket' });
+        // 전체 목록의 담기 버튼도 같이 꺼야 두 화면이 서로 다른 말을 하지 않는다
+        document.querySelectorAll('.basket-toggle[data-code="' + code + '"]')
+          .forEach(function (b) { paint(b, false); });
+        render();
       });
     });
   }
@@ -283,7 +310,7 @@
           return;
         }
         body.innerHTML = savingsHtml(data.savings) + groupedHtml(items);
-        bindQty(body);
+        bindRow(body);
         if (!reported) {
           reported = true;
           track('view_basket', { count: items.length });
