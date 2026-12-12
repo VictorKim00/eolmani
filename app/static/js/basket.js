@@ -27,17 +27,20 @@
   }
 
   // ── 담기 버튼 ──────────────────────────────────────────────
+  // 버튼은 44×44(터치 영역), 보이는 동그라미는 안쪽 [data-toggle-face]다.
+  // 색과 글자는 face에만 칠한다 — 버튼에 칠하면 투명한 터치 여백까지 물든다.
   function paint(btn, on) {
-    btn.textContent = on ? '✓' : '+';
+    var face = btn.querySelector('[data-toggle-face]') || btn;
+    face.textContent = on ? '✓' : '+';
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     btn.setAttribute(
       'aria-label',
       (btn.dataset.itemName || '') + (on ? ' 장바구니에서 빼기' : ' 장바구니에 담기')
     );
-    btn.classList.toggle('bg-green-500', on);
-    btn.classList.toggle('text-white', on);
-    btn.classList.toggle('border-green-500', on);
-    btn.classList.toggle('text-gray-400', !on);
+    face.classList.toggle('bg-green-500', on);
+    face.classList.toggle('text-white', on);
+    face.classList.toggle('border-green-500', on);
+    face.classList.toggle('text-gray-400', !on);
   }
 
   function bindToggles(root) {
@@ -93,7 +96,7 @@
     }
     var qty = it.qty || 1;
     return (
-      '<div class="flex items-center gap-2 px-4 py-3">' +
+      '<div class="flex items-center gap-2 px-4 py-2">' +
         '<a href="/items/' + it.code + '" class="flex-1 min-w-0 flex items-center justify-between gap-2 hover:opacity-70 transition-opacity">' +
           // 신호 이모지는 그룹 머리말이 이미 말한다. 행마다 반복하면 소음이다.
           '<div class="min-w-0">' +
@@ -118,31 +121,55 @@
    *
    * 전에는 전체 목록까지 스크롤해 카드의 ✓를 눌러야 뺄 수 있었다. 담은
    * 자리에서 뺄 수 없으면 장바구니가 "내가 고친다"가 아니라 "쌓이기만 한다".
-   * `−`는 1에서 멈추므로(수량 0 = 빼기로 읽으면 실수로 사라진다) 빼기는 따로 둔다.
+   *
+   * **기호(×)가 아니라 단어를 쓴다.** 아이콘은 자주 쓰는·이미 학습된 동작에서
+   * 이긴다. 빼기는 어쩌다 한 번 누르는 되돌리기 어려운 동작이라 해독이 필요한
+   * 기호를 쓰면 처음 온 사람이 못 찾는다. 이 제품엔 이미 담기 ↔ 빼기라는
+   * 말 짝이 있다.
+   *
+   * 수량 스테퍼와 **16px 띄운다**(행 gap 8 + ml-2). `+` 바로 옆에 파괴적
+   * 동작을 붙이면 수량 올리다 품목이 사라진다.
    */
   function removeBtn(it) {
     return (
       '<button type="button" data-basket-remove="' + it.code + '"' +
-        ' class="shrink-0 w-6 h-6 rounded-md text-gray-300 leading-none hover:text-red-500 hover:bg-red-50"' +
-        ' aria-label="' + it.name + ' 장바구니에서 빼기">×</button>'
+        ' class="group ml-2 shrink-0 h-11 flex items-center" aria-label="' + it.name + ' 장바구니에서 빼기">' +
+        '<span class="px-2 py-1 rounded-lg border border-gray-200 text-xs text-gray-400 transition-colors' +
+        ' group-hover:border-red-300 group-hover:text-red-600 group-hover:bg-red-50">빼기</span>' +
+      '</button>'
     );
   }
 
   /** `− 1 +`. 수량은 'KAMIS 기본 단위 × 개수'다 — 단위 변환은 하지 않는다. */
   function stepper(it, qty) {
-    var btn = 'w-6 h-6 rounded-md border border-gray-200 text-gray-500 leading-none ' +
-              'hover:border-gray-400 disabled:opacity-30 disabled:hover:border-gray-200';
     return (
-      '<div class="flex items-center gap-1 shrink-0" data-qty-box="' + it.code + '">' +
-        '<button type="button" class="' + btn + '" data-qty-step="-1" data-code="' + it.code + '"' +
-          (qty <= 1 ? ' disabled' : '') +
-          ' aria-label="' + it.name + ' 수량 줄이기">−</button>' +
+      '<div class="flex items-center shrink-0" data-qty-box="' + it.code + '">' +
+        stepBtn(it, -1, qty <= 1) +
         '<span class="w-5 text-center text-xs font-semibold text-gray-600 tabular-nums"' +
           ' data-qty-value="' + it.code + '" aria-label="' + it.name + ' 수량 ' + qty + '개">' + qty + '</span>' +
-        '<button type="button" class="' + btn + '" data-qty-step="1" data-code="' + it.code + '"' +
-          (qty >= S.MAX_QTY ? ' disabled' : '') +
-          ' aria-label="' + it.name + ' 수량 늘리기">+</button>' +
+        stepBtn(it, 1, qty >= S.MAX_QTY) +
       '</div>'
+    );
+  }
+
+  /**
+   * 수량 버튼 한 개.
+   *
+   * 보이는 네모는 28px인데 **누를 수 있는 영역은 36×44**다. 장보면서 한 손으로
+   * 쓰는 화면에서 24px 타깃은 오탭이 난다(HIG 44pt·Material 48dp 권고).
+   * 시각적으로 키우면 장바구니가 버튼밭이 되므로 터치 영역만 키운다.
+   */
+  function stepBtn(it, dir, disabled) {
+    var label = it.name + (dir < 0 ? ' 수량 줄이기' : ' 수량 늘리기');
+    return (
+      '<button type="button" class="group w-9 h-11 flex items-center justify-center disabled:opacity-30"' +
+        ' data-qty-step="' + dir + '" data-code="' + it.code + '"' + (disabled ? ' disabled' : '') +
+        ' aria-label="' + label + '">' +
+        '<span class="w-7 h-7 rounded-md border border-gray-200 text-gray-500 text-sm leading-none' +
+          ' flex items-center justify-center group-enabled:group-hover:border-gray-400">' +
+          (dir < 0 ? '−' : '+') +
+        '</span>' +
+      '</button>'
     );
   }
 

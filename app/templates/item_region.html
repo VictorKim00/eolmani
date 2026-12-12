@@ -27,10 +27,11 @@
 <div class="flex items-center gap-2 mb-1">
   <h1 class="text-xl font-bold text-gray-800">{{ region_label }} {{ history.item_name }} 가격</h1>
   <button type="button"
-          class="basket-toggle w-7 h-7 rounded-full border border-gray-200 bg-white
-                 text-gray-400 text-base leading-none hover:border-gray-400 hover:text-gray-700 transition-colors"
+          class="basket-toggle w-11 h-11 -my-2 -mx-1.5 flex items-center justify-center"
           data-code="{{ history.item_code }}" data-item-name="{{ history.item_name }}"
-          aria-label="{{ history.item_name }} 장바구니에 담기" aria-pressed="false">+</button>
+          aria-label="{{ history.item_name }} 장바구니에 담기" aria-pressed="false"><span data-toggle-face
+            class="w-7 h-7 rounded-full border border-gray-200 bg-white text-gray-400 text-base
+                   leading-none flex items-center justify-center transition-colors">+</span></button>
 </div>
 <p class="text-xs text-gray-400 mb-4">{{ today }} · 공공데이터포털 조사 기준</p>
 

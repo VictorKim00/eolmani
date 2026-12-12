@@ -39,14 +39,19 @@
 {% endif %}
 {% endmacro %}
 
-{# 담기 토글. 초기 상태는 서버가 모르므로(localStorage) JS가 켠다. #}
+{# 담기 토글. 초기 상태는 서버가 모르므로(localStorage) JS가 켠다.
+
+   버튼은 44×44(손가락 최소 크기), 보이는 동그라미는 32px. 장보면서 한 손으로
+   누르는 화면이라 24~32px 타깃은 오탭이 난다. 색·글자는 안쪽 span에만 칠하므로
+   basket.js의 paint()는 [data-toggle-face]를 고쳐야 한다. #}
 {% macro basket_button(code, name) %}
 <button type="button"
-        class="basket-toggle absolute top-1/2 -translate-y-1/2 right-2 z-10 w-8 h-8 rounded-full
-               border border-gray-200 bg-white text-gray-400 text-lg leading-none
-               hover:border-gray-400 hover:text-gray-700 transition-colors"
+        class="basket-toggle absolute top-1/2 -translate-y-1/2 right-0.5 z-10 w-11 h-11
+               flex items-center justify-center"
         data-code="{{ code }}" data-item-name="{{ name }}"
-        aria-label="{{ name }} 장바구니에 담기" aria-pressed="false">+</button>
+        aria-label="{{ name }} 장바구니에 담기" aria-pressed="false"><span data-toggle-face
+        class="w-8 h-8 rounded-full border border-gray-200 bg-white text-gray-400 text-lg
+               leading-none flex items-center justify-center transition-colors">+</span></button>
 {% endmacro %}
 
 {# 단일 품목 카드 — 카테고리 그리드와 이벤트(추석 등) 섹션에서 공유. UI 바뀔 때 한 곳만 고치면 됨. #}
